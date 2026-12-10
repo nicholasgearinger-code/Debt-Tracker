@@ -2031,6 +2031,63 @@ input::placeholder,textarea::placeholder{color:#a09fc0}
 #tab-budget #budget-list .cp-budget-transaction:focus-within{border-color:#a5b4fc}
 @media(max-width:360px){#tab-budget #budget-list .cp-budget-transaction{grid-template-columns:28px minmax(0,1fr) auto;gap:7px;padding:10px 7px}#tab-budget #budget-list .cp-transaction-icon{width:28px;height:28px}#tab-budget #budget-list .cp-transaction-right strong{font-size:.78rem}#tab-budget #budget-list .cp-transaction-name strong{font-size:.8rem}}
 </style>
+<style id="clearpath-aurora-indigo-v2">
+/* Aurora Indigo 2.0: presentation only. Preserve established financial state colors. */
+:root{--cp-surface:#20213b;--cp-edge:#414565;--cp-muted:#b9b8d3}
+body{background:radial-gradient(ellipse at 14% 0%,#30335a65,transparent 45%),radial-gradient(ellipse at 95% 70%,#3e315134,transparent 50%),#101125}
+.dashboard-container{font-variant-numeric:tabular-nums}
+.header h1{font-size:clamp(1.8rem,6vw,2.3rem);font-weight:750;letter-spacing:-.055em}.header p{color:var(--cp-muted);font-size:.83rem}
+#tab-overview{--cp-section:#a5b4fc;--cp-section-edge:#505581}
+#tab-debts{--cp-section:#c4b5fd;--cp-section-edge:#534567}
+#tab-budget{--cp-section:#6ee7b7;--cp-section-edge:#3b6564}
+#tab-bills{--cp-section:#93c5fd;--cp-section-edge:#435a79}
+#tab-goals{--cp-section:#f0abfc;--cp-section-edge:#675075}
+.tab-content .card,.tab-content .cp-glass{border-radius:20px;border-color:#414565;box-shadow:0 9px 24px #07081940,inset 0 1px #ffffff09}
+#tab-overview .cp-balance-hero{background:radial-gradient(ellipse at 100% 0%,#a5b4fc29,transparent 62%),linear-gradient(140deg,#424778,#242640 85%);border:1px solid #575e8c;box-shadow:0 14px 32px #07081966,inset 0 1px #ffffff18}
+#tab-overview .cp-quick-metric{background:linear-gradient(145deg,#2b2d4c,#20213b);border-color:#3b3e60}
+#tab-overview .cp-projection-card,#tab-overview .debt-overview-card{background:linear-gradient(150deg,#2b2e4d,#1c1e34 80%)}
+#tab-debts>.card{background:linear-gradient(155deg,#322b48,#20213b 38%);border-color:#4a405e}
+#tab-debts #debt-list .cp-wallet-debt{background:radial-gradient(ellipse at 95% 0%,#c4b5fd12,transparent 65%),linear-gradient(140deg,#493a69,#29243d 80%);border-color:#534567;border-top:2px solid var(--cp-account-accent)}
+#tab-budget .cp-budget-hero{background:radial-gradient(ellipse at 95% 0%,#6ee7b71c,transparent 65%),linear-gradient(135deg,#254b50,#1d303a);border-color:#3b6564}
+#tab-budget .cp-budget-hero .cp-overline{color:#9be6d1}
+#tab-budget .cp-budget-pair{border-color:#ffffff19}
+#tab-budget #budget-list .cp-budget-transaction{background:linear-gradient(145deg,#242a3f,#1b1d35);border-color:#3b4059}
+#tab-bills>.card{background:linear-gradient(155deg,#354564,#222c43 45%,#20213b);border-color:#435a79}
+#tab-bills .cp-calendar-date{background:#1b263e;border-color:#43516c}
+#tab-bills .cp-calendar-date.is-today{outline-color:#93c5fd}
+#tab-bills .cp-calendar-date.has-event:not(.all-paid){border-color:#b99850}
+#tab-bills .cp-calendar-date.all-paid{border-color:#388a73}
+#tab-bills .cp-upcoming-panel{background:#1a2338;border-color:#43516c}
+#tab-goals .cp-goals-hero{background:radial-gradient(ellipse at 100% 0%,#f0abfc1c,transparent 62%),linear-gradient(135deg,#514466,#30263f)!important;border-color:#675075!important}
+#tab-goals .cp-goals-hero .cp-overline{color:#e9c3f5}
+#tab-goals .cp-goal-card{--goal-accent:#a5b4fc;--goal-bg:#303359;--goal-edge:#505581;background:linear-gradient(145deg,var(--goal-bg),#20213b 90%);border:1px solid var(--goal-edge)!important;box-shadow:0 9px 22px #07081940,inset 0 1px #ffffff0e}
+#tab-goals .cp-goal-card[data-category=house]{--goal-accent:#c4b5fd;--goal-bg:#39304f;--goal-edge:#594b73}
+#tab-goals .cp-goal-card[data-category=car]{--goal-accent:#6ee7b7;--goal-bg:#203d40;--goal-edge:#3b6564}
+#tab-goals .cp-goal-card[data-category=vacation]{--goal-accent:#fbbf24;--goal-bg:#40394a;--goal-edge:#66543d}
+#tab-goals .cp-goal-card[data-category=emergency]{--goal-accent:#93c5fd;--goal-bg:#293d56;--goal-edge:#435a79}
+#tab-goals .cp-goal-card[data-category=other]{--goal-accent:#f0abfc;--goal-bg:#43324f;--goal-edge:#675075}
+#tab-goals .cp-goal-icon{color:var(--goal-accent);background:#ffffff0b;border:1px solid #ffffff16}
+#tab-goals .cp-goal-progress-line{display:grid;grid-template-columns:minmax(0,1fr) 86px;align-items:center;gap:10px}
+#tab-goals .cp-goal-progress-copy{min-width:0;display:grid;gap:5px}
+#tab-goals .cp-goal-balance{font-size:clamp(1.5rem,6.5vw,2.25rem);overflow-wrap:anywhere;line-height:1.1}
+#tab-goals .cp-goal-ring{width:86px;height:86px;display:block;color:var(--goal-accent)}
+#tab-goals .cp-goal-metrics{border-top:1px solid #ffffff16;padding-top:12px}
+#tab-goals .cp-goal-update{background:#ffffff0b;color:#f2f1ff;border:1px solid var(--goal-edge);border-radius:11px;min-height:40px}
+.cp-profile-dialog{background:linear-gradient(145deg,#303254,#20213b 65%);border-color:#4a4e77;box-shadow:0 20px 65px #08091a80}
+.nav-buttons{display:flex!important;align-items:stretch;gap:4px!important;padding:7px!important;background:#191a30f5;border:1px solid #45496e;border-radius:23px!important;box-shadow:0 12px 36px #07081999,inset 0 1px #ffffff12}
+.nav-buttons .btn{flex:1 1 0!important;min-width:0!important;max-width:none!important;min-height:53px;border-radius:15px!important;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;padding:7px 2px!important;color:#b1b0ce;border:1px solid transparent}
+.nav-buttons .btn.active{background:linear-gradient(145deg,#d1d8ff,#a5b4fc 70%,#939ff0);border-color:#d0d6ff;color:#101125;box-shadow:0 3px 14px #a5b4fc26,inset 0 1px #ffffff66}
+.nav-buttons .btn.active .nav-icon{color:#101125;filter:none}
+.nav-buttons .btn span:last-child{font-size:clamp(.62rem,2.6vw,.77rem);white-space:nowrap}
+#cp-stat-debt,#cp-budget-net,.cp-wallet-balance,.cp-goals-total,.cp-goal-balance{font-weight:720;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.cp-money-cents{font-size:.62em;font-weight:550;opacity:.76;letter-spacing:-.025em}
+.card-title,.cp-overview-debts-header h2,.cp-projection-heading h2,.cp-wallet-names h3,.cp-goal-top h3{letter-spacing:-.025em}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #a5b4fc;outline-offset:3px}
+@media(max-width:370px){#tab-goals .cp-goal-progress-line{grid-template-columns:minmax(0,1fr) 72px}#tab-goals .cp-goal-ring{width:72px;height:72px}.nav-buttons{gap:2px!important}}
+@media(max-width:600px){.cp-profile-dialog{width:100%;max-width:100%;max-height:85dvh;margin:auto 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));border-radius:24px 24px 0 0}}
+@media(prefers-reduced-motion:no-preference){.nav-buttons .btn,.cp-goal-update,.btn-action,.btn-add{transition:background .18s ease,box-shadow .18s ease,transform .12s ease}.nav-buttons .btn:active,.cp-goal-update:active,.btn-action:active,.btn-add:active{transform:scale(.97)}}
+@media(prefers-reduced-motion:reduce){.nav-buttons .btn,.cp-goal-update,.btn-action,.btn-add{transition:none!important}}
+</style>
 </head>
 <body>
 
