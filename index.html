@@ -2614,6 +2614,23 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
 @media(prefers-reduced-motion:reduce){.tab-content :is(button,.btn,.btn-action){transition:none!important;transform:none!important}}
 @media(prefers-reduced-transparency:reduce){#tab-overview .cp-quick-metric:nth-child(n),#tab-overview .cp-mini-debt:nth-child(n),#tab-debts #debt-list .cp-wallet-debt:nth-child(n),#tab-bills>.card,#tab-goals .cp-goal-card,#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-monthly-strip,.cp-recurring-overview),#tab-budget>.card:not(.cp-budget-hero){background:linear-gradient(145deg,#202a44,#17233c)!important}}
 </style>
+<style id="clearpath-prism-pro-charts">
+/* Quiet chart surfaces, precise legends and consistent Prism accents. */
+#tab-overview .chart-container,#tab-budget .chart-container{padding:4px!important;margin:8px auto 14px!important}
+#tab-overview .chart-container::before,#tab-budget .chart-container::before{background:none!important;filter:none!important}
+#tab-overview .chart-container canvas,#tab-budget .chart-container canvas{filter:none!important}
+#chartLegend,#budgetLegend{gap:6px!important;margin-top:12px!important}
+#tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item{min-height:48px!important;padding:10px 12px!important;gap:10px!important;background:#101a30!important;border:1px solid #a8b9f026!important;border-radius:12px!important;box-shadow:none!important;transition:opacity 220ms ease,border-color 220ms ease,background-color 220ms ease!important}
+#chartLegend .legend-item::before,#chartLegend .legend-item::after,#budgetLegend .legend-item::before,#budgetLegend .legend-item::after,#chartLegend .lg3-optics,#budgetLegend .lg3-optics{display:none!important}
+#chartLegend .legend-color,#budgetLegend .legend-color{width:10px!important;height:10px!important;flex:0 0 10px!important;border-radius:50%!important;border:none!important;box-shadow:none!important}
+#tab-overview #chartLegend .legend-label,#tab-budget #budgetLegend .legend-label{color:#c1cbe2!important;font-weight:500!important;letter-spacing:0!important;font-size:.82rem!important}
+#tab-overview #chartLegend .legend-amount,#tab-budget #budgetLegend .legend-amount{color:#fff!important;font-weight:600!important;font-variant-numeric:tabular-nums!important;font-size:.85rem!important}
+#tab-overview #chartLegend .legend-item[aria-pressed=true],#tab-budget #budgetLegend .legend-item[aria-pressed=true]{border-color:#b9a7ff!important;background:#252c49!important}
+#chartLegend .legend-item.dimmed,#budgetLegend .legend-item.dimmed{opacity:.55!important}
+#chartLegend .legend-item:focus-visible,#budgetLegend .legend-item:focus-visible{outline:2px solid #b9a7ff!important;outline-offset:2px}
+#tab-overview #debtSelection{border-radius:12px!important;box-shadow:none!important}
+@media(prefers-reduced-motion:reduce){#chartLegend .legend-item,#budgetLegend .legend-item{transition:none!important}}
+</style>
 </head>
 <body>
 
@@ -2999,19 +3016,19 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
             // Amount Text
             const radius=Math.min(right-left,bottom-top)/2;
             const glow=ctx.createRadialGradient(centerX,centerY,2,centerX,centerY,radius*.69);
-            glow.addColorStop(0,'rgba(165,180,252,.085)');
+            glow.addColorStop(0,'rgba(165,180,252,.025)');
             glow.addColorStop(1,'rgba(98,58,143,0)');
             ctx.beginPath();ctx.arc(centerX,centerY,radius*.71,0,Math.PI*2);
             ctx.fillStyle=glow;ctx.fill();
             const amount=opts.amountText || '$0';
-            ctx.font = '800 '+Math.max(16,Math.min(30,radius*.26))+'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto';
+            ctx.font = '600 '+Math.max(16,Math.min(30,radius*.26))+'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto';
             ctx.fillStyle = '#f8f6ff';
             ctx.fillText(amount,centerX,centerY-9,radius*1.3);
 
             // Label Subtext
-            ctx.font = '700 '+Math.max(9,Math.min(12,radius*.11))+'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto';
-            ctx.fillStyle = '#c3b9d9';
-            ctx.fillText((opts.labelText || '').toUpperCase(),centerX,centerY+21,radius*1.4);
+            ctx.font = '500 '+Math.max(10,Math.min(12,radius*.11))+'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto';
+            ctx.fillStyle = '#c1cbe2';
+            ctx.fillText(opts.labelText || '',centerX,centerY+19,radius*1.4);
 
             ctx.restore();
         }
@@ -3328,12 +3345,12 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
     }
 
     /* --- Debt Chart --- */
-    const CP_OCEAN_DEBT_COLORS=['#A5B4FC','#C4B5FD','#60A5FA','#2DD4BF','#F9A8D4','#FBBF24','#818CF8','#93C5FD','#A78BFA','#6EE7B7','#FDA4AF','#67E8F9'];
-    const CP_OCEAN_BUDGET_COLORS=['#34D399','#FB7185','#C4B5FD'];
+    const CP_OCEAN_DEBT_COLORS=['#9277F4','#5895F1','#36C6B1','#DA75C4','#F2B85F','#7893D9','#BCA8FF','#59BDD9','#B38AE0','#81D8A8','#EF94A5','#A9C8F3'];
+    const CP_OCEAN_BUDGET_COLORS=['#36C6B1','#EF94A5','#BCA8FF'];
     function cpOceanDebtColor(index){return CP_OCEAN_DEBT_COLORS[index % CP_OCEAN_DEBT_COLORS.length];}
     function cpOceanChartAnimation(){
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false :
-        { animateScale:true,animateRotate:true,duration:650 };
+        { animateScale:false,animateRotate:true,duration:400,easing:'easeOutQuart' };
     }
     function renderDebtChart() {
         const chartDebts=cpDebtEntries();
@@ -3352,19 +3369,19 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 datasets: [{
                     data: dataValues,
                     backgroundColor: colors.map(c => hexToRGBA(c, 1.0)),
-                    borderColor: 'rgba(199,210,254,.18)',
-                    borderWidth: 1.25,
-                    borderRadius: 9,
-                    spacing: 1.5,
-                    hoverBorderWidth: 1.25,
+                    borderColor: 'rgba(16,26,48,.65)',
+                    borderWidth: 1,
+                    borderRadius: 5,
+                    spacing: 2,
+                    hoverBorderWidth: 1,
                     hoverOffset: 3
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: true,
-                layout: { padding: 18 },
-                cutout: '82%',
+                layout: { padding: 12 },
+                cutout: '74%',
                 animation: cpOceanChartAnimation(),
                 plugins: {
                     legend: { display: false },
@@ -3425,6 +3442,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
 
         const legendItems = document.querySelectorAll('#chartLegend .legend-item');
         legendItems.forEach((item, index) => {
+            item.setAttribute('aria-pressed',String(debtSelectedIndex === index));
             if (debtSelectedIndex === null || index === debtSelectedIndex) item.classList.remove('dimmed');
             else item.classList.add('dimmed');
         });
@@ -3458,18 +3476,18 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 datasets: [{
                     data: dataValues,
                     backgroundColor: colors.map(c => hexToRGBA(c, 1.0)),
-                    borderColor: 'rgba(199,210,254,.18)',
-                    borderWidth: 1.25,
-                    borderRadius: 9,
-                    spacing: 1.5,
+                    borderColor: 'rgba(16,26,48,.65)',
+                    borderWidth: 1,
+                    borderRadius: 5,
+                    spacing: 2,
                     hoverOffset: 3
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: true,
-                layout: { padding: 18 },
-                cutout: '82%',
+                layout: { padding: 12 },
+                cutout: '74%',
                 animation: cpOceanChartAnimation(),
                 plugins: {
                     legend: { display: false },
@@ -3515,6 +3533,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
 
         const legendItems = document.querySelectorAll('#budgetLegend .legend-item');
         legendItems.forEach((item, index) => {
+            item.setAttribute('aria-pressed',String(budgetSelectedIndex === index));
             if (budgetSelectedIndex === null || index === budgetSelectedIndex) item.classList.remove('dimmed');
             else item.classList.add('dimmed');
         });
@@ -3528,6 +3547,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
             item.className = 'legend-item cp-legend-pill';
             item.tabIndex = 0;
             item.setAttribute('role', 'button');
+            item.setAttribute('aria-pressed','false');
             const dot = document.createElement('div');
             dot.className = 'legend-color cp-legend-dot';
             dot.style.backgroundColor = colors[i];
@@ -4098,21 +4118,22 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
           data:{
             labels:Array.from({length:13},(_,i)=>i===0?'Now':i===12?'12 mo':i%3===0?i+' mo':''),
             datasets:[{label:'Balance with minimum payments',data:series,fill:true,
-              borderColor:'#A5B4FC',borderWidth:3,tension:.3,pointRadius:0,pointHoverRadius:5,
+              borderColor:'#B39BFF',borderWidth:2.5,tension:.25,pointRadius:0,pointHoverRadius:5,pointHoverBackgroundColor:'#E6DDFF',pointHoverBorderColor:'#7955DF',pointHoverBorderWidth:2,
               backgroundColor:context=>{
                 const chart=context.chart,area=chart.chartArea;
-                if(!area)return 'rgba(165,180,252,.19)';
+                if(!area)return 'rgba(146,119,244,.12)';
                 const g=chart.ctx.createLinearGradient(0,area.top,0,area.bottom);
-                g.addColorStop(0,'rgba(165,180,252,.36)');g.addColorStop(1,'rgba(165,180,252,.015)');return g;
+                g.addColorStop(0,'rgba(146,119,244,.26)');g.addColorStop(1,'rgba(146,119,244,.015)');return g;
               }}]
           },
           options:{
             responsive:true,maintainAspectRatio:false,
             interaction:{intersect:false,mode:'index'},
-            plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
+            animation:window.matchMedia('(prefers-reduced-motion: reduce)').matches?false:{duration:350},
+            plugins:{legend:{display:false},tooltip:{backgroundColor:'#101a30',titleColor:'#c1cbe2',bodyColor:'#ffffff',borderColor:'#a8b9f055',borderWidth:1,cornerRadius:10,padding:12,displayColors:false,callbacks:{title:items=>items.length?(items[0].dataIndex===0?'Now':items[0].dataIndex+' months'):'',label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
             scales:{
               x:{grid:{display:false},ticks:{color:'#d6e8f2',maxRotation:0,font:{size:10}}},
-              y:{beginAtZero:true,grid:{color:'rgba(196,172,227,.14)'},border:{display:false},
+              y:{beginAtZero:true,grid:{color:'rgba(193,203,226,.09)'},border:{display:false},
                 ticks:{color:'#d6e8f2',font:{size:10},callback:v=>String.fromCharCode(36)+(v>=1000?Math.round(v/1000)+'k':v)}}
             }
           }
