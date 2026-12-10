@@ -21,7 +21,7 @@
  function apply(d){const data={debts:Array.isArray(d?.debts)?d.debts:[],budget:Array.isArray(d?.budget)?d.budget:[],bills:Array.isArray(d?.bills)?d.bills:[]};for(const k of ['debts','budget','bills'])localStorage.setItem('clearpath_'+k,JSON.stringify(data[k]));window.ClearPathBoot(data);}
  async function enter(session){
    if(api.ready && user?.id===session?.user?.id)return;
-   const run=++generation; api.ready=false;if(dialog.open)dialog.close();if(profile.open)profile.close();user=session?.user||null;
+   const run=++generation; api.ready=false;if(dialog.open)dialog.close();if(profile.open)profile.close();if(apps.open)apps.close();user=session?.user||null;
    if(!user){authPanel.hidden=false;account.style.display='none';message('');return;}
    try{
      const {data,error}=await client.from('user_finances').select('data,revision').eq('user_id',user.id).maybeSingle();
@@ -136,6 +136,49 @@
  profileButton.onclick=()=>{if(api.ready&&user&&!profile.open)profile.showModal();};
  const oldBackupClick=backups.onclick;backups.onclick=()=>{profile.close();oldBackupClick();};
  const oldRetryClick=retry.onclick;retry.onclick=()=>{profile.close();oldRetryClick();};
+
+ // Connected Apps — local calendar export; no external account credentials.
+ function cpCalendarEscape(v){return String(v??'').replace(/\\/g,'\\\\').replace(/\r\n|\r|\n/g,'\\n').replace(/;/g,'\\;').replace(/,/g,'\\,');}
+ function cpCalendarFold(line){let out='',part='',bytes=0;for(const c of line){const p=c.codePointAt(0),n=p<128?1:p<2048?2:p<65536?3:4;if(bytes+n>75){out+=part+'\r\n';part=' ';bytes=1;}part+=c;bytes+=n;}return out+part;}
+ function cpBuildCalendar(source,o){
+   const start=new Date(o.start);start.setHours(0,0,0,0);const end=new Date(start.getFullYear(),start.getMonth(),start.getDate()+o.days);
+   const stamp=new Date().toISOString().replace(/[-:]|\.\d{3}/g,'');
+   const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//ClearPath//Bill Reminders//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:ClearPath Bills'];
+   const key=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('');
+   const hash=v=>{let h=2166136261;for(const c of v){h^=c.codePointAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(16);};
+   let count=0;
+   for(let day=new Date(start);day<end;day.setDate(day.getDate()+1))source.forEach((b,i)=>{
+     if(!window.cpBillDueOn(b,day)||(!o.includePaid&&window.cpBillPaid(b,day)))return;
+     const next=new Date(day.getFullYear(),day.getMonth(),day.getDate()+1);
+     const id=hash(JSON.stringify([o.owner,b.id??i,b.title,b.frequency,b.day,b.dueDate]));
+     lines.push('BEGIN:VEVENT','UID:clearpath-'+id+'-'+key(day)+'@clearpath.local','DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+key(day),'DTEND;VALUE=DATE:'+key(next),'SUMMARY:'+cpCalendarEscape(o.hideNames?'Bill payment':b.title||'Bill payment'));
+     if(o.includeAmounts)lines.push('DESCRIPTION:'+cpCalendarEscape('Scheduled amount: '+money(Math.abs(Number(b.amount)||0))));
+     if(o.alarm)lines.push('BEGIN:VALARM','TRIGGER:-P1D','ACTION:DISPLAY','DESCRIPTION:Upcoming bill payment','END:VALARM');
+     lines.push('END:VEVENT');count++;
+   });
+   lines.push('END:VCALENDAR');return {count,content:lines.map(cpCalendarFold).join('\r\n')+'\r\n'};
+ }
+ const apps=document.createElement('dialog');apps.className='cp-profile-dialog';apps.setAttribute('aria-label','Connected Apps');document.body.append(apps);
+ const appsHead=node('div',null,apps);appsHead.className='cp-profile-head';node('h2','Connected Apps',appsHead);action('Close',appsHead,()=>apps.close());
+ node('p','Bring your finances together. Exports are generated on your device.',apps).style.cssText='font-size:.83rem;color:#b1b0ce;line-height:1.5;margin-bottom:14px';
+ const appsStatus=node('p','',apps);appsStatus.setAttribute('role','status');appsStatus.style.cssText='color:#a5b4fc;font-size:.8rem;line-height:1.5';
+ function appCard(name,description,availability){const card=node('section',null,apps);card.style.cssText='background:#181a32;border:1px solid #36385c;border-radius:14px;padding:14px;margin:10px 0;display:grid;gap:9px';node('h3',name,card).style.fontSize='1rem';node('p',description,card).style.cssText='color:#b1b0ce;font-size:.78rem;line-height:1.5';node('small',availability,card).style.cssText='color:#a5b4fc;font-weight:650';return card;}
+ const calendarCard=appCard('Apple Calendar / Google Calendar','Export scheduled bill dates, including repeating bills and shorter-month adjustments.','Calendar export available');
+ const controls=node('div',null,calendarCard);controls.style.cssText='display:grid;gap:10px';
+ const rangeLabel=node('label','Export period',controls);rangeLabel.style.fontSize='.8rem';const range=node('select',null,rangeLabel);range.style.cssText='display:block;width:100%;padding:10px;margin-top:6px;border-radius:10px';
+ for(const [v,label] of [[30,'Next 30 days'],[90,'Next 90 days'],[365,'Next 365 days']]){const opt=node('option',label,range);opt.value=v;}range.value='90';
+ function option(label,checked){const row=node('label',null,controls);row.style.cssText='display:flex;align-items:center;gap:9px;font-size:.8rem';const input=node('input',null,row);input.type='checkbox';input.checked=checked;node('span',label,row);return input;}
+ const hideNames=option('Hide bill names for privacy',true),amounts=option('Include payment amounts',false),includePaid=option('Include already-paid bills',false),alarm=option('Add reminder one day before',true);
+ const preview=node('p','',calendarCard);preview.style.cssText='font-size:.8rem;color:#b1b0ce';
+ function buildExport(){return cpBuildCalendar(localSnapshot().bills,{start:new Date(),days:Number(range.value),hideNames:hideNames.checked,includeAmounts:amounts.checked,includePaid:includePaid.checked,alarm:alarm.checked,owner:user.id});}
+ function updateExport(){if(!user||!api.ready)return;try{const result=buildExport();preview.textContent=result.count+' scheduled payment events in this period.';exportButton.disabled=!result.count;}catch(e){preview.textContent='Unable to read your schedule.';exportButton.disabled=true;}}
+ const exportButton=action('Export calendar (.ics)',calendarCard,()=>{if(!user||!api.ready||!apps.open)return;try{const result=buildExport();if(!result.count)return;const blob=new Blob([result.content],{type:'text/calendar;charset=utf-8'}),url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='clearpath-bills.ics';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);appsStatus.textContent='Calendar file prepared. Import it into your calendar app. This is a snapshot, not a live connection.';}catch(e){appsStatus.textContent='Export failed: '+e.message;}});
+ controls.addEventListener('change',updateExport);
+ node('p','Use a separate calendar to avoid duplicate reminders when importing again. Calendar files may contain private information depending on your options.',calendarCard).style.cssText='font-size:.72rem;color:#b1b0ce;line-height:1.5';
+ for(const [name,description,availability] of [['Bank accounts & credit cards','Plaid authorization is required before importing supported balances.','Setup required · not connected'],['Google Calendar live sync','Automatic updates require Google OAuth and a private backend.','Planned · not connected'],['Apple Shortcuts','Quick actions require a secured API.','Planned · not connected'],['Google Sheets','Report synchronization requires Google authorization.','Planned · not connected']])appCard(name,description,availability);
+ const appsButton=document.createElement('button');appsButton.type='button';appsButton.textContent='Connected Apps';profileActions.insertBefore(appsButton,$('cp-signout'));
+ appsButton.onclick=()=>{if(!user||!api.ready)return;profile.close();appsStatus.textContent='';apps.showModal();updateExport();};
+
  // Place account control in the header without changing authentication.
  const header=document.querySelector('.header');if(header){header.append(account);header.style.position='relative';header.style.paddingRight='0';account.style.marginTop='8px';}
  window.addEventListener('online',()=>{if(pending)flush();else refreshCloud();});
