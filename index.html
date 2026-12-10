@@ -2177,6 +2177,38 @@ body{background:radial-gradient(ellipse at 8% 0%,#30315b66,transparent 40%),radi
 }
 @media(prefers-reduced-transparency:reduce){.nav-buttons,.cp-profile-dialog{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:#252d46!important}}
 </style>
+<style id="clearpath-glass-heavy">
+/* Comparison layer: remove this style block to return to Balanced Glass. */
+html{background:#0b0d1a!important}
+body{background:#0b0d1a!important}
+body::before{display:block!important;content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse at 8% 14%,#6861c27a,transparent 44%),radial-gradient(ellipse at 98% 34%,#3397a661,transparent 43%),radial-gradient(ellipse at 12% 78%,#a24c9a58,transparent 45%),#0b0d1a!important;opacity:1!important;animation:none!important;filter:none!important}
+.dashboard-container{position:relative;z-index:1}
+#tab-overview .cp-balance-hero,#tab-budget .cp-budget-hero,#tab-goals .cp-goals-hero{--glass-a:#a9b8ff55;--glass-b:#43568bbd;--glass-light:#b4c5ff; background:radial-gradient(ellipse at 5% 0%,#ffffff36,transparent 58%),linear-gradient(140deg,var(--glass-a),var(--glass-b))!important;border:1px solid #d9e4ff88!important;box-shadow:0 12px 32px #0006,0 0 30px #8b9dff35,inset 0 2px 0 #ffffff60,inset 0 -2px 0 #ffffff20!important}
+#tab-budget .cp-budget-hero{--glass-a:#7de1d466;--glass-b:#245864c9;--glass-light:#a4f5e6}
+#tab-goals .cp-goals-hero{--glass-a:#e1acf966;--glass-b:#594477c9;--glass-light:#e6bfff}
+#tab-overview .cp-quick-metric,#tab-overview .cp-monthly-strip,#tab-overview .cp-projection-card,#tab-overview .debt-overview-card,#tab-budget>.card:not(.cp-budget-hero),#tab-bills>.card{background:linear-gradient(145deg,#c0d4ff29,#32476cba)!important;border:1px solid #c6d6ff55!important;box-shadow:0 8px 25px #0005,0 0 17px #93aaff22,inset 0 1px #ffffff55,inset 0 -1px #ffffff14!important}
+#tab-overview .cp-quick-metric:nth-child(1){background:linear-gradient(145deg,#8ce8d844,#2f6666b5)!important}
+#tab-overview .cp-quick-metric:nth-child(2){background:linear-gradient(145deg,#b3a9ff44,#494879b5)!important}
+#tab-overview .cp-quick-metric:nth-child(3){background:linear-gradient(145deg,#e8b6ff44,#65477eb5)!important}
+#tab-debts #debt-list .cp-wallet-debt{--glass-a:#baabff45;--glass-b:#3d507dbd; background:radial-gradient(ellipse at 0% 0%,#ffffff24,transparent 60%),linear-gradient(140deg,var(--glass-a),var(--glass-b))!important;border:1px solid #d2ddff66!important;border-top:2px solid var(--cp-account-accent,#a5b4fc)!important;box-shadow:0 9px 26px #0005,0 0 24px #a5b4fc2b,inset 0 1px #ffffff59,inset 0 -1px #ffffff1a!important}
+#tab-debts #debt-list .cp-wallet-debt:nth-child(4n+2){--glass-a:#e9a7e84d;--glass-b:#624677c9}
+#tab-debts #debt-list .cp-wallet-debt:nth-child(4n+3){--glass-a:#7fe3d94d;--glass-b:#2b6374c9}
+#tab-debts #debt-list .cp-wallet-debt:nth-child(4n+4){--glass-a:#9cbaff4d;--glass-b:#504778c9}
+#tab-debts #debt-list .cp-wallet-debt .cp-interest{background:#121b30e8!important;border-color:#a5b4fc40!important}
+#tab-budget #budget-list .cp-budget-transaction{background:linear-gradient(140deg,#b1e3ee22,#243751b8)!important;border-color:#a5c5dd55!important}
+#tab-bills .cp-upcoming-panel{background:#15243cce!important;border-color:#9ebfff55!important}
+#tab-goals .cp-goal-card{background:radial-gradient(ellipse at 0% 0%,#ffffff29,transparent 60%),linear-gradient(145deg,color-mix(in srgb,var(--goal-bg,#52649a) 75%,transparent),color-mix(in srgb,var(--goal-end,#41486d) 80%,transparent))!important;border:1px solid #d7dfff66!important;box-shadow:0 8px 25px #0006,0 0 23px color-mix(in srgb,var(--goal-accent,#a5b4fc) 24%,transparent),inset 0 1px #ffffff55!important}
+.nav-buttons{background:linear-gradient(145deg,#c3d0ff42,#27334f9c)!important;border:1px solid #dce6ff88!important;box-shadow:0 12px 32px #0008,0 0 26px #a5b4fc40,inset 0 2px #ffffff70,inset 0 -1px #ffffff30!important}
+.nav-buttons .btn.active{background:linear-gradient(145deg,#f3f6ffed,#a9bcf6d9)!important;box-shadow:0 0 20px #c6d5ff88,inset 0 2px #ffffffc0!important}
+.cp-profile-dialog,.modal{background:linear-gradient(145deg,#61729adf,#222d49ef)!important;border-color:#cbdcff88!important;box-shadow:0 18px 50px #0008,inset 0 1px #ffffff66!important}
+@supports ((backdrop-filter:blur(10px)) or (-webkit-backdrop-filter:blur(10px))){
+.nav-buttons{-webkit-backdrop-filter:blur(22px) saturate(150%);backdrop-filter:blur(22px) saturate(150%)}
+.cp-profile-dialog,.modal{-webkit-backdrop-filter:blur(20px) saturate(140%);backdrop-filter:blur(20px) saturate(140%)}
+#tab-overview .cp-balance-hero,#tab-budget .cp-budget-hero,#tab-goals .cp-goals-hero{-webkit-backdrop-filter:blur(14px) saturate(135%);backdrop-filter:blur(14px) saturate(135%)}
+}
+/* Inset data stays readable; avoid per-row blur and continuous repainting. */
+@media(prefers-reduced-transparency:reduce){body::before{display:none!important}#tab-overview .cp-balance-hero,#tab-budget .cp-budget-hero,#tab-goals .cp-goals-hero,#tab-overview .cp-quick-metric,#tab-overview .cp-monthly-strip,#tab-overview .cp-projection-card,#tab-overview .debt-overview-card,#tab-budget>.card:not(.cp-budget-hero),#tab-bills>.card,#tab-debts #debt-list .cp-wallet-debt,#tab-goals .cp-goal-card,.nav-buttons,.cp-profile-dialog,.modal{background:#343e5e!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
+</style>
 </head>
 <body>
 
