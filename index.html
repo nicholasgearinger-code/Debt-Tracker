@@ -3128,17 +3128,19 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
       const chart=context.chart,index=context.dataIndex;
       const color=colors[index]||'#8B6CFF',alpha=selected===null||selected===index?1:.22;
       const a=chart.chartArea;
-      if(!a||a.right<=a.left||a.bottom<=a.top)return hexToRGBA(color,alpha);
+      if(!a||a.right<=a.left||a.bottom<=a.top)return hexToRGBA(color,.72*alpha);
       let cache=cpPrismGradientCache.get(chart);
       const size=[a.left,a.top,a.right,a.bottom,chart.currentDevicePixelRatio].join(':');
       if(!cache||cache.size!==size){cache={size,values:new Map()};cpPrismGradientCache.set(chart,cache);}
       const key=color+':'+alpha;
       if(cache.values.has(key))return cache.values.get(key);
       const rgb=color.slice(1).match(/../g).map(v=>parseInt(v,16));
-      const shade=(target,f)=>'rgba('+rgb.map(v=>Math.round(v+(target-v)*f)).join(',')+','+alpha+')';
+      const shade=(target,f,opacity)=>'rgba('+rgb.map(v=>Math.round(v+(target-v)*f)).join(',')+','+(alpha*opacity)+')';
       const x=(a.left+a.right)/2,y=(a.top+a.bottom)/2,r=Math.min(a.right-a.left,a.bottom-a.top)/2;
-      const g=chart.ctx.createRadialGradient(x,y,r*.58,x,y,r);
-      g.addColorStop(0,shade(0,.22));g.addColorStop(.20,shade(255,.18));g.addColorStop(.42,shade(255,.34));g.addColorStop(.72,shade(0,.10));g.addColorStop(1,shade(0,.22));
+      const g=chart.ctx.createRadialGradient(x,y,r*.62,x,y,r);
+      g.addColorStop(0,shade(255,.24,.83));g.addColorStop(.12,shade(255,.43,.85));
+      g.addColorStop(.30,shade(0,.04,.65));g.addColorStop(.53,shade(255,.09,.65));
+      g.addColorStop(.76,shade(255,.27,.79));g.addColorStop(.92,shade(255,.48,.91));g.addColorStop(1,shade(0,.12,.89));
       cache.values.set(key,g);return g;
     }
     const cpPrismChartFinish={
@@ -3149,9 +3151,35 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
         if(!arc)return;
         const {ctx}=chart,{x,y,outerRadius,innerRadius}=arc;
         ctx.save();ctx.beginPath();ctx.arc(x,y,(outerRadius+innerRadius)/2,0,Math.PI*2);
-        ctx.lineWidth=Math.max(1,outerRadius-innerRadius);ctx.strokeStyle='rgba(8,14,28,.55)';ctx.stroke();ctx.restore();
+        ctx.lineWidth=Math.max(1,outerRadius-innerRadius);ctx.strokeStyle='rgba(8,14,28,.32)';ctx.stroke();ctx.restore();
       },
       afterDatasetsDraw(chart){
+        if(['debtChart','budgetChart'].includes(chart.canvas?.id)){
+          const {ctx}=chart,arcs=chart.getDatasetMeta(0).data;
+          const selected=chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex;
+          arcs.forEach((arc,i)=>{
+            if(!arc||!(arc.circumference>0))return;
+            const {x,y,startAngle,endAngle,outerRadius,innerRadius}=arc;
+            const t=outerRadius-innerRadius,mid=(outerRadius+innerRadius)/2,span=endAngle-startAngle;
+            if(t<2||span<=0)return;
+            const trim=Math.min(span*.24,3/Math.max(mid,1)),a=startAngle+trim,b=endAngle-trim;
+            if(b<=a)return;
+            ctx.save();ctx.globalAlpha=selected===null||selected===i?1:.22;
+            ctx.beginPath();ctx.arc(x,y,outerRadius-1,a,b);ctx.arc(x,y,innerRadius+1,b,a,true);ctx.closePath();ctx.clip();
+            const gloss=ctx.createLinearGradient(x-outerRadius,y-outerRadius,x+outerRadius,y+outerRadius);
+            gloss.addColorStop(0,'#ffffff38');gloss.addColorStop(.26,'#ffffff06');gloss.addColorStop(.44,'#ffffff00');gloss.addColorStop(.52,'#ffffff33');gloss.addColorStop(.60,'#ffffff08');gloss.addColorStop(1,'#ffffff00');
+            ctx.beginPath();ctx.arc(x,y,mid,a,b);ctx.lineWidth=t*.68;ctx.strokeStyle=gloss;ctx.stroke();
+            const rim=ctx.createLinearGradient(x-outerRadius,y-outerRadius,x+outerRadius,y+outerRadius);
+            rim.addColorStop(0,'#ffffffed');rim.addColorStop(.28,'#ffffff86');rim.addColorStop(.56,'#ffffff15');rim.addColorStop(.82,'#c6eaff8c');rim.addColorStop(1,'#ffffffc4');
+            ctx.beginPath();ctx.arc(x,y,outerRadius-1.7,a,b);ctx.lineWidth=1.5;ctx.strokeStyle=rim;ctx.stroke();
+            ctx.beginPath();ctx.arc(x,y,innerRadius+1.8,a,b);ctx.lineWidth=1.15;ctx.strokeStyle=rim;ctx.stroke();
+            const caustic=ctx.createLinearGradient(x,y-outerRadius,x,y+outerRadius);
+            caustic.addColorStop(0,'#ffffff00');caustic.addColorStop(.55,'#ffffff00');caustic.addColorStop(1,'#d7f4ff4d');
+            ctx.beginPath();ctx.arc(x,y,innerRadius+t*.2,a,b);ctx.lineWidth=Math.max(1,t*.12);ctx.strokeStyle=caustic;ctx.stroke();
+            ctx.restore();
+          });
+          return;
+        }
         if(chart.canvas?.id!=='cpPayoffChart')return;
         const {ctx,chartArea:a}=chart;if(!a)return;
         const active=chart.getActiveElements()[0],points=chart.getDatasetMeta(0).data;
@@ -3417,9 +3445,9 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 datasets: [{
                     data: dataValues,
                     backgroundColor: context=>cpPrismArcColor(context,colors),
-                    borderColor: 'rgba(235,242,255,.16)',
+                    borderColor: 'rgba(255,255,255,.10)',
                     borderWidth: 1,
-                    borderRadius: 4,
+                    borderRadius: 5,
                     spacing: 2,
                     hoverBorderWidth: 1,
                     hoverOffset: 3
@@ -3429,7 +3457,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 responsive: true,
                 maintainAspectRatio: true,
                 layout: { padding: 12 },
-                cutout: '68%',
+                cutout: '66%',
                 animation: cpOceanChartAnimation(),
                 plugins: {
                     legend: { display: false },
@@ -3520,9 +3548,9 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 datasets: [{
                     data: dataValues,
                     backgroundColor: context=>cpPrismArcColor(context,colors),
-                    borderColor: 'rgba(235,242,255,.16)',
+                    borderColor: 'rgba(255,255,255,.10)',
                     borderWidth: 1,
-                    borderRadius: 4,
+                    borderRadius: 5,
                     spacing: 2,
                     hoverOffset: 3
                 }]
@@ -3531,7 +3559,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 responsive: true,
                 maintainAspectRatio: true,
                 layout: { padding: 12 },
-                cutout: '68%',
+                cutout: '66%',
                 animation: cpOceanChartAnimation(),
                 plugins: {
                     legend: { display: false },
