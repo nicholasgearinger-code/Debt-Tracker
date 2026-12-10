@@ -2436,6 +2436,62 @@ body::before{background:radial-gradient(ellipse at 5% 8%,#428e9b99,transparent 5
 .cp-profile-dialog,.modal{background:linear-gradient(145deg,#eaf8f7f0,#c9e0eced)!important}
 @media(prefers-reduced-transparency:reduce){.nav-buttons{background:#d1e8ee!important}.nav-buttons .btn.active{background:#effbfa!important}.cp-profile-dialog,.modal{background:#e4f3f4!important}}
 </style>
+<style id="clearpath-deep-coastal">
+/* Deep Coastal: richer marine colors, light ink on tinted glass, dark inset surfaces. */
+body::before{background:radial-gradient(ellipse at 5% 8%,#1e879b88,transparent 55%),radial-gradient(ellipse at 98% 32%,#3163a177,transparent 55%),radial-gradient(ellipse at 5% 90%,#168a7477,transparent 54%),#0b202c!important}
+#tab-overview .cp-balance-hero{--pw-glass-a:#287f92;--pw-glass-b:#244e80;--pw-glass-c:#226f77}
+#tab-overview .cp-quick-metric:nth-child(1){--pw-glass-a:#247c69;--pw-glass-b:#19594e;--pw-glass-c:#23756a}
+#tab-overview .cp-quick-metric:nth-child(2){--pw-glass-a:#356da3;--pw-glass-b:#254a7a;--pw-glass-c:#286b91}
+#tab-overview .cp-quick-metric:nth-child(3){--pw-glass-a:#477d99;--pw-glass-b:#31576e;--pw-glass-c:#386b82}
+#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-monthly-strip,.cp-recurring-overview){--pw-glass-a:#305e81;--pw-glass-b:#233d60;--pw-glass-c:#286372}
+#tab-overview .cp-mini-debt,#tab-debts #debt-list .cp-wallet-debt{--pw-glass-a:#346d99;--pw-glass-b:#234a72;--pw-glass-c:#285b83}
+#tab-overview .cp-mini-debt:nth-child(4n+2),#tab-debts #debt-list .cp-wallet-debt:nth-child(4n+2){--pw-glass-a:#267b83;--pw-glass-b:#1e505c;--pw-glass-c:#266970}
+#tab-overview .cp-mini-debt:nth-child(4n+3),#tab-debts #debt-list .cp-wallet-debt:nth-child(4n+3){--pw-glass-a:#287b65;--pw-glass-b:#205646;--pw-glass-c:#246b60}
+#tab-overview .cp-mini-debt:nth-child(4n+4),#tab-debts #debt-list .cp-wallet-debt:nth-child(4n+4){--pw-glass-a:#476a9a;--pw-glass-b:#354a76;--pw-glass-c:#395e8e}
+#tab-budget>.card:not(.cp-budget-hero){--pw-glass-a:#286978;--pw-glass-b:#24465f;--pw-glass-c:#285c69}
+#tab-budget .cp-budget-hero{--pw-glass-a:#248873;--pw-glass-b:#20595d;--pw-glass-c:#297586}
+#tab-bills>.card{--pw-glass-a:#356fa6;--pw-glass-b:#254878;--pw-glass-c:#2d628a}
+#tab-goals .cp-goals-hero{--pw-glass-a:#36858a;--pw-glass-b:#315478;--pw-glass-c:#28777b}
+#tab-goals .cp-goal-card[data-category=apartment]{--pw-goal-a:#346d99;--pw-goal-b:#234a72}
+#tab-goals .cp-goal-card[data-category=house]{--pw-goal-a:#496e9f;--pw-goal-b:#344a75}
+#tab-goals .cp-goal-card[data-category=car]{--pw-goal-a:#287b65;--pw-goal-b:#205646}
+#tab-goals .cp-goal-card[data-category=vacation]{--pw-goal-a:#886b43;--pw-goal-b:#594a37}
+#tab-goals .cp-goal-card[data-category=emergency]{--pw-goal-a:#267b83;--pw-goal-b:#1e505c}
+#tab-goals .cp-goal-card[data-category=other]{--pw-goal-a:#42788c;--pw-goal-b:#31576e}
+#tab-overview .cp-balance-hero,#tab-overview .cp-quick-metric:nth-child(n),#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-monthly-strip,.cp-recurring-overview),#tab-overview .cp-mini-debt:nth-child(n),#tab-debts #debt-list .cp-wallet-debt:nth-child(n),#tab-budget>.card:not(.cp-budget-hero),#tab-budget .cp-budget-hero,#tab-bills>.card,#tab-goals .cp-goals-hero,#tab-goals .cp-goal-card{
+--pw-ink:#f5fbff;--pw-muted:#d6e8f2;--pw-green:#a3f3cb;--pw-red:#ffc2d0;--pw-gold:#ffe0a3;
+background:linear-gradient(124deg,#ffffff18 0%,#ffffff03 30%,transparent 42%,#ffffff14 57%,transparent 72%),linear-gradient(145deg,var(--pw-glass-a),var(--pw-glass-b) 65%,var(--pw-glass-c))!important;
+color:var(--pw-ink)!important;border-color:#c9e9ff65!important;box-shadow:0 9px 26px #0005,0 0 18px #5caec52b,inset 0 1px #ffffff75,inset 0 -2px 6px #081e3850!important}
+@supports(background:color-mix(in srgb,white 80%,transparent)){
+#tab-overview .cp-balance-hero,#tab-overview .cp-quick-metric:nth-child(n),#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-monthly-strip,.cp-recurring-overview),#tab-overview .cp-mini-debt:nth-child(n),#tab-debts #debt-list .cp-wallet-debt:nth-child(n),#tab-budget>.card:not(.cp-budget-hero),#tab-budget .cp-budget-hero,#tab-bills>.card,#tab-goals .cp-goals-hero,#tab-goals .cp-goal-card{background:linear-gradient(124deg,#ffffff18 0%,#ffffff03 30%,transparent 42%,#ffffff14 57%,transparent 72%),linear-gradient(145deg,color-mix(in srgb,var(--pw-glass-a) 85%,transparent),color-mix(in srgb,var(--pw-glass-b) 80%,transparent) 65%,color-mix(in srgb,var(--pw-glass-c) 84%,transparent))!important}
+}
+#tab-overview .cp-quick-metric #cp-stat-income,#tab-overview .cp-quick-metric #cp-stat-surplus,#tab-overview #cp-stat-principal:not(.cp-negative){color:#a3f3cb!important}
+#tab-overview .cp-quick-metric #cp-stat-surplus.cp-negative,#tab-overview #cp-stat-principal.cp-negative{color:#ffc2d0!important}
+#tab-overview .cp-quick-metric #cp-stat-savings{color:#d9ecff!important}
+#tab-overview #cp-stat-interest,#tab-overview #cp-stat-minimums{color:#ffe0a3!important}
+#tab-overview .cp-mini-debt :is(.cp-mini-meta strong,.cp-mini-foot,.cp-mini-interest,.cp-mini-principal,.cp-interest-label,.cp-principal-label),#tab-debts #debt-list .cp-wallet-debt :is(.cp-wallet-metrics strong,.cp-wallet-names h3),#tab-goals .cp-goal-card :is(.cp-goal-metrics strong,.cp-goal-top h3,.cp-goal-balance),#tab-goals .cp-goals-hero :is(strong,p,small,span){color:#f5fbff!important}
+#tab-goals .cp-goal-ring{color:#9ee7ed!important}#tab-goals .cp-goal-ring text{fill:#f5fbff}
+#tab-goals .cp-goals-track>div{background:#9ee7ed}
+#tab-overview .cp-hero-link,#tab-overview .cp-hero-glyph,#tab-overview .cp-mini-debt-top span,#tab-overview .cp-forecast-pill{background:#102e4688!important;color:#f5fbff!important;border-color:#c9e9ff55!important}
+#tab-overview .cp-mini-debt .cp-impact{background:#102e4699!important;color:#a3f3cb!important}
+#tab-overview .cp-mini-debt .cp-impact.cp-danger{color:#ffc2d0!important}
+#tab-overview .cp-mini-debt .cp-impact.cp-caution{color:#ffe0a3!important}
+#tab-overview .cp-mini-debt .cp-impact.cp-good{color:#a3f3cb!important}
+#tab-overview :is(.cp-forecast-summary,.cp-floating-chart-badge,#debtSelection),#tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item,#tab-budget #budget-list .cp-budget-transaction,#tab-bills .cp-upcoming-panel,#tab-bills .cp-upcoming-row,#tab-bills #bills-list .list-item{--pw-ink:#f5fbff;--pw-muted:#d6e8f2;background:#142f44e6!important;color:#f5fbff!important;border-color:#8dbed055!important}
+#tab-overview :is(.cp-forecast-summary,.cp-floating-chart-badge,#debtSelection) :is(span,small,p),#tab-overview #chartLegend :is(.legend-label,.legend-amount),#tab-budget #budgetLegend :is(.legend-label,.legend-amount),#tab-budget #budget-list .cp-budget-transaction :is(strong,small,.cp-transaction-icon),#tab-bills #bills-list .list-item :is(.item-info,.item-amount,.sub,h3,strong){color:#e8f5ff!important}
+#tab-overview .cp-forecast-summary strong,#tab-overview .cp-floating-chart-badge strong{color:#a3f3cb!important}
+#tab-overview .cp-floating-chart-badge.cp-badge-warning strong{color:#ffc2d0!important}
+#tab-budget #budget-list .cp-budget-transaction .cp-green,#tab-budget .cp-budget-hero .cp-green{color:#a3f3cb!important}
+#tab-budget #budget-list .cp-budget-transaction .cp-rose,#tab-budget .cp-budget-hero .cp-rose{color:#ffc2d0!important}
+#tab-bills :is(.cp-cal-key,.cp-cal-month-summary,.cal-weekday,.cp-cal-weekday,.cp-calendar-heading){color:#e8f5ff!important}
+#tab-bills .cp-bill-calendar .cal-day{background:#17354fbb!important;color:#f5fbff!important;border-color:#8dbed055!important}
+#tab-bills .cp-bill-calendar .cal-day.has-event:not(.all-paid){background:#75582e!important;color:#fff1c9!important}
+#tab-bills .cp-bill-calendar .cal-day.all-paid{background:#205e4b!important;color:#c4f8df!important}
+#tab-bills .cp-upcoming-total{color:#ffe0a3!important}
+#tab-goals .cp-goal-update,#tab-goals .cp-goal-top button,#tab-debts .cp-wallet-debt .btn-action,#tab-budget #budget-list .btn-action{background:#c4e5ee30!important;color:#f5fbff!important;border-color:#bce6f077!important}
+#tab-goals .cp-goal-icon,#tab-debts .cp-wallet-symbol{background:#c4e5ee26!important;color:#d6f5ff!important}
+@media(prefers-reduced-transparency:reduce){#tab-overview .cp-balance-hero,#tab-overview .cp-quick-metric:nth-child(n),#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-monthly-strip,.cp-recurring-overview),#tab-overview .cp-mini-debt:nth-child(n),#tab-debts #debt-list .cp-wallet-debt:nth-child(n),#tab-budget>.card:not(.cp-budget-hero),#tab-budget .cp-budget-hero,#tab-bills>.card,#tab-goals .cp-goals-hero,#tab-goals .cp-goal-card{background:linear-gradient(145deg,var(--pw-glass-a),var(--pw-glass-b))!important}}
+</style>
 </head>
 <body>
 
@@ -3933,9 +3989,9 @@ body::before{background:radial-gradient(ellipse at 5% 8%,#428e9b99,transparent 5
             interaction:{intersect:false,mode:'index'},
             plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
             scales:{
-              x:{grid:{display:false},ticks:{color:'#405474',maxRotation:0,font:{size:10}}},
+              x:{grid:{display:false},ticks:{color:'#d6e8f2',maxRotation:0,font:{size:10}}},
               y:{beginAtZero:true,grid:{color:'rgba(196,172,227,.14)'},border:{display:false},
-                ticks:{color:'#405474',font:{size:10},callback:v=>String.fromCharCode(36)+(v>=1000?Math.round(v/1000)+'k':v)}}
+                ticks:{color:'#d6e8f2',font:{size:10},callback:v=>String.fromCharCode(36)+(v>=1000?Math.round(v/1000)+'k':v)}}
             }
           }
         });
