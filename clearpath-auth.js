@@ -21,7 +21,7 @@
  function apply(d){const data={debts:Array.isArray(d?.debts)?d.debts:[],budget:Array.isArray(d?.budget)?d.budget:[],bills:Array.isArray(d?.bills)?d.bills:[]};for(const k of ['debts','budget','bills'])localStorage.setItem('clearpath_'+k,JSON.stringify(data[k]));window.ClearPathBoot(data);}
  async function enter(session){
    if(api.ready && user?.id===session?.user?.id)return;
-   const run=++generation; api.ready=false;if(dialog.open)dialog.close();if(profile.open)profile.close();if(apps.open)apps.close();user=session?.user||null;
+   const run=++generation; api.ready=false;if(dialog.open)dialog.close();if(profile.open)profile.close();if(apps.open)apps.close();if(goalEditor.open)goalEditor.close();goalRequest++;goalRows=[];goalOwner=null;goalList.replaceChildren();totalSaved.textContent='—';totalNote.textContent='Sign in to view goals';totalFill.style.width='0%';budgetNote.textContent='';user=session?.user||null;
    if(!user){authPanel.hidden=false;account.style.display='none';message('');return;}
    try{
      const {data,error}=await client.from('user_finances').select('data,revision').eq('user_id',user.id).maybeSingle();
@@ -178,6 +178,87 @@
  for(const [name,description,availability] of [['Bank accounts & credit cards','Plaid authorization is required before importing supported balances.','Setup required · not connected'],['Google Calendar live sync','Automatic updates require Google OAuth and a private backend.','Planned · not connected'],['Apple Shortcuts','Quick actions require a secured API.','Planned · not connected'],['Google Sheets','Report synchronization requires Google authorization.','Planned · not connected']])appCard(name,description,availability);
  const appsButton=document.createElement('button');appsButton.type='button';appsButton.textContent='Connected Apps';profileActions.insertBefore(appsButton,$('cp-signout'));
  appsButton.onclick=()=>{if(!user||!api.ready)return;profile.close();appsStatus.textContent='';apps.showModal();updateExport();};
+
+
+ // Goals are stored separately so older cached debt-tracker clients cannot overwrite them.
+ const goalsTab=node('div',null,document.querySelector('.dashboard-container'));goalsTab.id='tab-goals';goalsTab.className='tab-content';
+ const goalsNav=document.createElement('button');goalsNav.type='button';goalsNav.className='btn';goalsNav.setAttribute('aria-label','Goals');goalsNav.innerHTML='<span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg></span><span>Goals</span>';document.querySelector('.nav-buttons').append(goalsNav);
+ goalsNav.onclick=()=>{switchTab('goals',goalsNav);loadGoals();};
+ const gh=node('section',null,goalsTab);gh.className='cp-goals-hero card';
+ node('div','YOUR FUTURE',gh).className='cp-overline';node('h2','Life goals',gh);node('p','Build a future beyond paying off debt.',gh).className='cp-muted';
+ const totalSaved=node('strong','—',gh);totalSaved.className='cp-goals-total';
+ const totalNote=node('p','Loading goals…',gh);totalNote.className='cp-muted';
+ const totalTrack=node('div',null,gh);totalTrack.className='cp-goals-track';const totalFill=node('div',null,totalTrack);
+ const goalStatus=node('p','',goalsTab);goalStatus.setAttribute('role','status');goalStatus.className='cp-muted';
+ const goalActions=node('div',null,goalsTab);goalActions.className='cp-goals-actions';
+ const addGoal=action('+ New goal',goalActions,()=>editGoal());const refreshGoals=action('Refresh',goalActions,()=>loadGoals());
+ const budgetNote=node('p','',goalsTab);budgetNote.className='cp-goals-budget';
+ const goalList=node('div',null,goalsTab);goalList.className='cp-goals-list';
+ const categories=[['apartment','Apartment','⌂'],['house','House down payment','⌂'],['car','Car','▱'],['vacation','Vacation','✈'],['emergency','Emergency fund','◇'],['other','Other goal','◎']];
+ let goalRows=[],goalOwner=null,goalRequest=0,goalBusy=false;
+ const goalEditor=document.createElement('dialog');goalEditor.className='cp-profile-dialog';goalEditor.setAttribute('aria-label','Edit savings goal');document.body.append(goalEditor);
+ const geHead=node('div',null,goalEditor);geHead.className='cp-profile-head';const geTitle=node('h2','New goal',geHead);action('Close',geHead,()=>goalEditor.close());
+ const form=node('form',null,goalEditor);form.className='cp-goal-form';
+ function field(label,type){const l=node('label',label,form),f=node('input',null,l);f.type=type;return f;}
+ const categoryLabel=node('label','Goal type',form),category=node('select',null,categoryLabel);
+ for(const [v,label] of categories){const o=node('option',label,category);o.value=v;}
+ const title=field('Goal name','text');title.required=true;title.maxLength=100;
+ const target=field('Target amount ($)','number'),savedAmount=field('Already saved ($)','number'),monthly=field('Planned monthly contribution ($)','number'),deadline=field('Target date (optional)','date');
+ for(const f of [target,savedAmount,monthly]){f.required=true;f.step='.01';f.min='0';f.max='999999999999.99';f.inputMode='decimal';}target.min='.01';
+ node('p','Enter actual savings earmarked for this goal, not your monthly budget allocation. Do not count the same money in multiple goals.',form).className='cp-muted';
+ const editorStatus=node('p','',form);editorStatus.setAttribute('role','status');editorStatus.className='cp-muted';
+ const saveGoal=node('button','Save goal',form);saveGoal.type='submit';saveGoal.className='btn-add';
+ const deleteGoal=action('Delete goal',form,()=>removeGoal());deleteGoal.type='button';
+ let editing=null,editingOwner=null;
+ category.onchange=()=>{if(!editing)title.value=categories.find(c=>c[0]===category.value)[1];};
+ function editGoal(row=null,preset='apartment'){
+   if(!api.ready||!user||goalBusy)return;
+   editing=row;editingOwner=user.id;geTitle.textContent=row?'Edit goal':'New goal';category.value=row?.category||preset;title.value=row?.title||categories.find(c=>c[0]===category.value)[1];target.value=row?.target??'';savedAmount.value=row?.saved??0;monthly.value=row?.monthly??0;deadline.value=row?.deadline??'';editorStatus.textContent='';deleteGoal.hidden=!row;goalEditor.showModal();
+ }
+ function calculateGoal(row,now=new Date()){
+   const target=Number(row.target),saved=Number(row.saved),monthly=Number(row.monthly),remaining=Math.max(0,target-saved);
+   const months=remaining===0?0:monthly>0?Math.ceil((remaining-.000001)/monthly):null;
+   let needed=null,deadlineMonths=null;
+   if(row.deadline){const d=new Date(row.deadline+'T00:00:00'),today=new Date(now.getFullYear(),now.getMonth(),now.getDate());deadlineMonths=Math.max(0,(d.getFullYear()-today.getFullYear())*12+d.getMonth()-today.getMonth()-(d.getDate()<today.getDate()?1:0));needed=remaining===0?0:deadlineMonths>0?remaining/deadlineMonths:null;}
+   return {remaining,months,needed,deadlineMonths,pct:Math.min(100,saved/target*100)};
+ }
+ function renderGoals(){
+   goalList.replaceChildren();
+   const t=goalRows.reduce((n,g)=>n+Number(g.target),0),sv=goalRows.reduce((n,g)=>n+Number(g.saved),0),planned=goalRows.reduce((n,g)=>n+(Number(g.saved)<Number(g.target)?Number(g.monthly):0),0),covered=goalRows.reduce((n,g)=>n+Math.min(Number(g.saved),Number(g.target)),0);
+   totalSaved.textContent=money(sv);totalNote.textContent=goalRows.length?money(t)+' combined targets · '+goalRows.filter(g=>Number(g.saved)>=Number(g.target)).length+' of '+goalRows.length+' achieved':'Create a goal to begin tracking your progress.';totalFill.style.width=(t?covered/t*100:0)+'%';
+   const snap=localSnapshot(),surplus=snap.budget.reduce((n,b)=>n+(Number(b.amount)||0),0)-(typeof window.cpRecurringSummary==='function'?window.cpRecurringSummary().extra:0);
+   budgetNote.textContent='Planned contributions: '+money(planned)+'/mo · recorded budget surplus: '+money(surplus)+'/mo. '+(planned>Math.max(0,surplus)?'Review contributions against your budget, including amounts already allocated to savings.':'Contributions are plans, not automatic transfers. Check unrecorded costs before committing.');
+   if(!goalRows.length){const empty=node('section',null,goalList);empty.className='card';node('h3','Choose a starting goal',empty);node('p','Set your own target, current savings and monthly contribution.',empty).className='cp-muted';for(const [v,label,symbol] of categories){const b=action(symbol+'  '+label,empty,()=>editGoal(null,v));b.className='cp-goal-preset';}return;}
+   for(const g of goalRows){
+     const c=calculateGoal(g),cat=categories.find(x=>x[0]===g.category)||categories[5];
+     const card=node('article',null,goalList);card.className='cp-goal-card card';card.dataset.category=g.category;
+     const top=node('div',null,card);top.className='cp-goal-top';node('span',cat[2],top).className='cp-goal-icon';const name=node('div',null,top);node('h3',g.title,name);node('small',cat[1],name).className='cp-muted';action('Edit',top,()=>editGoal(g));
+     node('strong',money(g.saved),card).className='cp-goal-balance';node('p','of '+money(g.target)+' · '+c.pct.toFixed(1)+'%',card).className='cp-muted';const bar=node('div',null,card);bar.className='cp-goals-track';node('div',null,bar).style.width=c.pct+'%';
+     const metrics=node('div',null,card);metrics.className='cp-goal-metrics';
+     for(const [label,value] of [['Remaining',money(c.remaining)],['Monthly plan',money(g.monthly)],['Est. time',c.remaining===0?'Achieved':c.months===null?'Set contribution':c.months>1200?'Over 100 years':c.months+' mo']]){const m=node('div',null,metrics);node('small',label,m);node('strong',value,m);}
+     if(g.deadline)node('p','Target: '+g.deadline+' · '+(c.remaining===0?'Achieved':c.needed===null?'Remaining amount needed by deadline':money(Math.ceil(c.needed*100)/100)+'/mo needed'),card).className='cp-muted';
+     const update=action('Update saved amount',card,()=>{editGoal(g);if(goalEditor.open)savedAmount.focus();});update.className='cp-goal-update';
+   }
+ }
+ async function loadGoals(){
+   if(!api.ready||!user){goalStatus.textContent='Sign in to access your private goals.';return;}
+   const owner=user.id,run=++goalRequest;if(goalOwner!==owner){goalRows=[];goalList.replaceChildren();totalSaved.textContent='—';totalNote.textContent='Loading goals…';totalFill.style.width='0%';budgetNote.textContent='';goalOwner=owner;}
+   goalStatus.textContent='Loading goals…';addGoal.disabled=true;
+   try{const {data,error}=await client.from('clearpath_goals').select('*').eq('user_id',owner).order('created_at');if(run!==goalRequest||user?.id!==owner||!api.ready)return;if(error)throw error;goalRows=data||[];renderGoals();goalStatus.textContent='Cloud goals up to date';}
+   catch(e){if(run===goalRequest)goalStatus.textContent='Could not load goals. Use Refresh to retry.';}
+   finally{if(run===goalRequest)addGoal.disabled=false;}
+ }
+ form.onsubmit=async e=>{
+   e.preventDefault();if(goalBusy||!api.ready||!user||editingOwner!==user.id||!form.reportValidity())return;
+   const owner=user.id,row=editing,payload={title:title.value.trim(),category:category.value,target:Number(target.value),saved:Number(savedAmount.value),monthly:Number(monthly.value),deadline:deadline.value||null};
+   if(!payload.title||payload.target<=0)return;
+   goalBusy=true;saveGoal.disabled=true;deleteGoal.disabled=true;editorStatus.textContent='Saving…';
+   try{const result=row?await client.from('clearpath_goals').update({...payload,revision:row.revision+1}).eq('user_id',owner).eq('id',row.id).eq('revision',row.revision).select('id').maybeSingle():await client.from('clearpath_goals').insert({...payload,user_id:owner}).select('id').single();
+   if(user?.id!==owner)return;if(result.error)throw result.error;if(!result.data){editorStatus.textContent='Goal changed on another device. Close, refresh and try again.';return;}goalEditor.close();await loadGoals();}
+   catch(e){editorStatus.textContent='Save failed. Your entries are still here; retry when connected.';}finally{goalBusy=false;saveGoal.disabled=false;deleteGoal.disabled=false;}
+ };
+ async function removeGoal(){if(goalBusy||!editing||!api.ready||editingOwner!==user?.id||!confirm('Delete this savings goal?'))return;const owner=user.id,row=editing;goalBusy=true;saveGoal.disabled=true;deleteGoal.disabled=true;try{const {data,error}=await client.from('clearpath_goals').delete().eq('user_id',owner).eq('id',row.id).eq('revision',row.revision).select('id').maybeSingle();if(user?.id!==owner)return;if(error||!data)throw Error('Conflict');goalEditor.close();await loadGoals();}catch(e){editorStatus.textContent='Could not delete. Refresh goals and try again.';}finally{goalBusy=false;saveGoal.disabled=false;deleteGoal.disabled=false;}}
+ const goalCSS=node('style',null,document.head);goalCSS.textContent='.nav-buttons .btn{min-width:0;flex:1 1 0;padding-left:3px;padding-right:3px}.nav-buttons .btn span:last-child{font-size:clamp(.62rem,2.6vw,.8rem)}.cp-goals-hero{display:grid;gap:10px;background:linear-gradient(135deg,#383b68,#20213b)!important;border:1px solid #505581!important;border-radius:24px!important;padding:20px!important}.cp-goals-total,.cp-goal-balance{font-size:clamp(1.7rem,7vw,2.5rem);color:#f2f1ff;letter-spacing:-.04em;font-variant-numeric:tabular-nums}.cp-goals-track{height:8px;border-radius:10px;background:#101125;overflow:hidden}.cp-goals-track>div{height:100%;background:#a5b4fc;border-radius:10px}.cp-goals-actions{display:flex;gap:8px;margin:12px 0}.cp-goals-actions button:first-child{flex:1}.cp-goals-budget{font-size:.78rem;color:#b1b0ce;line-height:1.5;padding:12px;border:1px solid #36385c;border-radius:13px;margin-bottom:12px}.cp-goals-list{display:grid;gap:12px}.cp-goal-card{display:grid;gap:9px;border-radius:20px!important;padding:16px!important}.cp-goal-top{display:flex;align-items:center;gap:9px}.cp-goal-top>div{flex:1;min-width:0;overflow-wrap:anywhere}.cp-goal-top h3{font-size:1rem}.cp-goal-icon{display:grid;place-items:center;width:38px;height:38px;background:#303254;border-radius:11px;color:#a5b4fc;font-size:1.25rem}.cp-goal-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.cp-goal-metrics small{display:block;color:#b1b0ce;font-size:.68rem}.cp-goal-metrics strong{display:block;font-size:.82rem;margin-top:5px;overflow-wrap:anywhere}.cp-goal-update,.cp-goal-preset{width:100%;margin-top:5px}.cp-goal-form{display:grid;gap:11px}.cp-goal-form label{display:grid;gap:5px;font-size:.8rem;color:#b1b0ce}.cp-goal-form input,.cp-goal-form select{width:100%;min-width:0;padding:10px;background:#181a32;color:#f2f1ff;border:1px solid #505581;border-radius:9px}.cp-goal-form button{min-height:42px}@media(min-width:800px){.cp-goals-list{grid-template-columns:repeat(2,minmax(0,1fr))}}';
 
  // Place account control in the header without changing authentication.
  const header=document.querySelector('.header');if(header){header.append(account);header.style.position='relative';header.style.paddingRight='0';account.style.marginTop='8px';}
