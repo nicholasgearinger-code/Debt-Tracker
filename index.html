@@ -3124,9 +3124,29 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
 
     // Cached canvas gradients retain the legend's base hue and selection state.
     const cpPrismGradientCache=new WeakMap();
+    function cpPrismFocusAlpha(chart,index,selected){
+      return chart._cpFocusAlpha?.[index] ?? (selected===null||selected===index?1:.42);
+    }
+    function cpPrismAnimateFocus(chart,selected){
+      if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);
+      const count=chart.data.datasets[0].data.length;
+      const from=Array.from({length:count},(_,i)=>chart._cpFocusAlpha?.[i]??1);
+      const to=from.map((_,i)=>selected===null||selected===i?1:.42);
+      const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const start=performance.now();
+      function tick(now){
+        if(!chart.ctx||!chart.canvas||!chart.canvas.isConnected)return;
+        const p=reduced?1:Math.min(1,(now-start)/280);
+        const t=1-Math.pow(1-p,3);
+        chart._cpFocusAlpha=from.map((a,i)=>a+(to[i]-a)*t);
+        chart.draw();
+        chart._cpFocusFrame=p<1?requestAnimationFrame(tick):null;
+      }
+      tick(start);
+    }
     function cpPrismArcColor(context,colors,selected=null){
       const chart=context.chart,index=context.dataIndex;
-      const color=colors[index]||'#8B6CFF',alpha=selected===null||selected===index?1:.22;
+      const color=colors[index]||'#8B6CFF',alpha=1;
       const a=chart.chartArea;
       if(!a||a.right<=a.left||a.bottom<=a.top)return hexToRGBA(color,.72*alpha);
       let cache=cpPrismGradientCache.get(chart);
@@ -3145,6 +3165,21 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
     }
     const cpPrismChartFinish={
       id:'cpPrismChartFinish',
+      beforeDatasetDraw(chart,args){
+        if(!['debtChart','budgetChart'].includes(chart.canvas?.id)||args.index!==0)return;
+        const selected=chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex;
+        const arcs=chart.getDatasetMeta(0).data;
+        arcs.forEach((arc,i)=>{
+          if(!arc._cpOriginalDraw){
+            arc._cpOriginalDraw=arc.draw;
+            arc.draw=function(ctx){
+              ctx.save();ctx.globalAlpha*=cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
+              try{return this._cpOriginalDraw(ctx);}finally{ctx.restore();}
+            };
+          }
+        });
+      },
+      beforeDestroy(chart){if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);},
       beforeDatasetsDraw(chart){
         if(!['debtChart','budgetChart'].includes(chart.canvas?.id))return;
         const arcs=chart.getDatasetMeta(0).data,arc=arcs.find(a=>a.outerRadius>0);
@@ -3164,7 +3199,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
             if(t<3||outerRadius<=2||innerRadius<0||span<=0)return;
             const trim=Math.min(span*.24,3/Math.max(mid,1)),a=startAngle+trim,b=endAngle-trim;
             if(b<=a)return;
-            ctx.save();ctx.globalAlpha=selected===null||selected===i?1:.22;
+            ctx.save();ctx.globalAlpha=cpPrismFocusAlpha(chart,i,selected);
             ctx.beginPath();ctx.arc(x,y,outerRadius-1,a,b);ctx.arc(x,y,innerRadius+1,b,a,true);ctx.closePath();ctx.clip();
             const gloss=ctx.createLinearGradient(x-outerRadius,y-outerRadius,x+outerRadius,y+outerRadius);
             gloss.addColorStop(0,'#ffffff38');gloss.addColorStop(.26,'#ffffff06');gloss.addColorStop(.44,'#ffffff00');gloss.addColorStop(.52,'#ffffff33');gloss.addColorStop(.60,'#ffffff08');gloss.addColorStop(1,'#ffffff00');
@@ -3494,7 +3529,8 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
         const chartDebts=cpDebtEntries();
         const colors = chartDebts.map((_,i)=>cpOceanDebtColor(i));
         debtChart.data.datasets[0].backgroundColor = context=>cpPrismArcColor(context,colors,debtSelectedIndex);
-        if(debtChart._cpInitialFocus)debtChart.update();
+        if(debtChart._cpInitialFocus)cpPrismAnimateFocus(debtChart,debtSelectedIndex);
+        else debtChart._cpFocusAlpha=debtChart.data.datasets[0].data.map((_,i)=>debtSelectedIndex===null||debtSelectedIndex===i?1:.42);
         debtChart._cpInitialFocus=true;
 
         const selection = document.getElementById('debtSelection');
@@ -3597,7 +3633,8 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
         if (!budgetChart) return;
         const colors = CP_OCEAN_BUDGET_COLORS;
         budgetChart.data.datasets[0].backgroundColor = context=>cpPrismArcColor(context,colors,budgetSelectedIndex);
-        if(budgetChart._cpInitialFocus)budgetChart.update();
+        if(budgetChart._cpInitialFocus)cpPrismAnimateFocus(budgetChart,budgetSelectedIndex);
+        else budgetChart._cpFocusAlpha=budgetChart.data.datasets[0].data.map((_,i)=>budgetSelectedIndex===null||budgetSelectedIndex===i?1:.42);
         budgetChart._cpInitialFocus=true;
 
         const legendItems = document.querySelectorAll('#budgetLegend .legend-item');
