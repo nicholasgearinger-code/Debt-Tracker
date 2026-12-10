@@ -3126,7 +3126,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
     const cpPrismGradientCache=new WeakMap();
     function cpPrismArcColor(context,colors,selected=null){
       const chart=context.chart,index=context.dataIndex;
-      const color=colors[index]||'#9277F4',alpha=selected===null||selected===index?1:.23;
+      const color=colors[index]||'#8B6CFF',alpha=selected===null||selected===index?1:.22;
       const a=chart.chartArea;
       if(!a||a.right<=a.left||a.bottom<=a.top)return hexToRGBA(color,alpha);
       let cache=cpPrismGradientCache.get(chart);
@@ -3137,8 +3137,8 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
       const rgb=color.slice(1).match(/../g).map(v=>parseInt(v,16));
       const shade=(target,f)=>'rgba('+rgb.map(v=>Math.round(v+(target-v)*f)).join(',')+','+alpha+')';
       const x=(a.left+a.right)/2,y=(a.top+a.bottom)/2,r=Math.min(a.right-a.left,a.bottom-a.top)/2;
-      const g=chart.ctx.createRadialGradient(x,y,r*.68,x,y,r);
-      g.addColorStop(0,shade(0,.24));g.addColorStop(.18,shade(255,.10));g.addColorStop(.48,shade(255,.22));g.addColorStop(.82,shade(0,.07));g.addColorStop(1,shade(0,.21));
+      const g=chart.ctx.createRadialGradient(x,y,r*.58,x,y,r);
+      g.addColorStop(0,shade(0,.22));g.addColorStop(.20,shade(255,.18));g.addColorStop(.42,shade(255,.34));g.addColorStop(.72,shade(0,.10));g.addColorStop(1,shade(0,.22));
       cache.values.set(key,g);return g;
     }
     const cpPrismChartFinish={
@@ -3149,7 +3149,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
         if(!arc)return;
         const {ctx}=chart,{x,y,outerRadius,innerRadius}=arc;
         ctx.save();ctx.beginPath();ctx.arc(x,y,(outerRadius+innerRadius)/2,0,Math.PI*2);
-        ctx.lineWidth=Math.max(1,outerRadius-innerRadius);ctx.strokeStyle='#0c1426';ctx.stroke();ctx.restore();
+        ctx.lineWidth=Math.max(1,outerRadius-innerRadius);ctx.strokeStyle='rgba(8,14,28,.55)';ctx.stroke();ctx.restore();
       },
       afterDatasetsDraw(chart){
         if(chart.canvas?.id!=='cpPayoffChart')return;
@@ -3393,8 +3393,8 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
     }
 
     /* --- Debt Chart --- */
-    const CP_OCEAN_DEBT_COLORS=['#9277F4','#5895F1','#36C6B1','#DA75C4','#F2B85F','#7893D9','#BCA8FF','#59BDD9','#B38AE0','#81D8A8','#EF94A5','#A9C8F3'];
-    const CP_OCEAN_BUDGET_COLORS=['#36C6B1','#EF94A5','#BCA8FF'];
+    const CP_OCEAN_DEBT_COLORS=['#8B6CFF','#5C8FFF','#2DC7C4','#D96ACF','#F0B45A','#7BA7FF','#BDA8FF','#66D7E8','#C98BFF','#63D6A1','#F08CA7','#A7C8FF'];
+    const CP_OCEAN_BUDGET_COLORS=['#2DC7A3','#EE8FA8','#B89CFF'];
     function cpOceanDebtColor(index){return CP_OCEAN_DEBT_COLORS[index % CP_OCEAN_DEBT_COLORS.length];}
     function cpOceanChartAnimation(){
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false :
@@ -3417,9 +3417,9 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 datasets: [{
                     data: dataValues,
                     backgroundColor: context=>cpPrismArcColor(context,colors),
-                    borderColor: 'rgba(220,228,255,.20)',
+                    borderColor: 'rgba(235,242,255,.16)',
                     borderWidth: 1,
-                    borderRadius: 5,
+                    borderRadius: 4,
                     spacing: 2,
                     hoverBorderWidth: 1,
                     hoverOffset: 3
@@ -3429,7 +3429,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 responsive: true,
                 maintainAspectRatio: true,
                 layout: { padding: 12 },
-                cutout: '71%',
+                cutout: '68%',
                 animation: cpOceanChartAnimation(),
                 plugins: {
                     legend: { display: false },
@@ -3520,9 +3520,9 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 datasets: [{
                     data: dataValues,
                     backgroundColor: context=>cpPrismArcColor(context,colors),
-                    borderColor: 'rgba(220,228,255,.20)',
+                    borderColor: 'rgba(235,242,255,.16)',
                     borderWidth: 1,
-                    borderRadius: 5,
+                    borderRadius: 4,
                     spacing: 2,
                     hoverOffset: 3
                 }]
@@ -3531,7 +3531,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 responsive: true,
                 maintainAspectRatio: true,
                 layout: { padding: 12 },
-                cutout: '71%',
+                cutout: '68%',
                 animation: cpOceanChartAnimation(),
                 plugins: {
                     legend: { display: false },
