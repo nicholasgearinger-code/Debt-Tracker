@@ -2631,6 +2631,14 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
 #tab-overview #debtSelection{border-radius:12px!important;box-shadow:none!important}
 @media(prefers-reduced-motion:reduce){#chartLegend .legend-item,#budgetLegend .legend-item{transition:none!important}}
 </style>
+<style id="clearpath-chart-luxe">
+#tab-overview .chart-container,#tab-budget .chart-container{position:relative;isolation:isolate}
+#tab-overview .chart-container canvas,#tab-budget .chart-container canvas{filter:drop-shadow(0 4px 7px #0004)!important}
+#tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item{background:linear-gradient(135deg,#1b2741,#111b30)!important;border-color:#a8b9f030!important;min-height:46px!important}
+#tab-overview #chartLegend .legend-item[aria-pressed=true],#tab-budget #budgetLegend .legend-item[aria-pressed=true]{background:#2d3050!important;border-color:#b9a7ff!important}
+#chartLegend .legend-color,#budgetLegend .legend-color{box-shadow:inset 0 1px 1px #fff5!important;width:11px!important;height:11px!important;flex-basis:11px!important}
+#tab-overview #debtSelection{background:linear-gradient(135deg,#26304c,#151f35)!important}
+</style>
 </head>
 <body>
 
@@ -3021,14 +3029,14 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
             ctx.beginPath();ctx.arc(centerX,centerY,radius*.71,0,Math.PI*2);
             ctx.fillStyle=glow;ctx.fill();
             const amount=opts.amountText || '$0';
-            ctx.font = '600 '+Math.max(16,Math.min(30,radius*.26))+'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto';
-            ctx.fillStyle = '#f8f6ff';
-            ctx.fillText(amount,centerX,centerY-9,radius*1.3);
+            ctx.font = '600 '+Math.max(17,Math.min(32,radius*.27))+'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto';
+            ctx.fillStyle = amount.startsWith('-')?'#ffc1d2':'#ffffff';
+            ctx.fillText(amount,centerX,centerY-8,radius*1.22);
 
             // Label Subtext
             ctx.font = '500 '+Math.max(10,Math.min(12,radius*.11))+'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto';
             ctx.fillStyle = '#c1cbe2';
-            ctx.fillText(opts.labelText || '',centerX,centerY+19,radius*1.4);
+            ctx.fillText(opts.labelText || '',centerX,centerY+20,radius*1.24);
 
             ctx.restore();
         }
@@ -3114,7 +3122,47 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
         }
     };
 
-    Chart.register(centerStatsPlugin, smartLabelsPlugin);
+    // Cached canvas gradients retain the legend's base hue and selection state.
+    const cpPrismGradientCache=new WeakMap();
+    function cpPrismArcColor(context,colors,selected=null){
+      const chart=context.chart,index=context.dataIndex;
+      const color=colors[index]||'#9277F4',alpha=selected===null||selected===index?1:.23;
+      const a=chart.chartArea;
+      if(!a||a.right<=a.left||a.bottom<=a.top)return hexToRGBA(color,alpha);
+      let cache=cpPrismGradientCache.get(chart);
+      const size=[a.left,a.top,a.right,a.bottom,chart.currentDevicePixelRatio].join(':');
+      if(!cache||cache.size!==size){cache={size,values:new Map()};cpPrismGradientCache.set(chart,cache);}
+      const key=color+':'+alpha;
+      if(cache.values.has(key))return cache.values.get(key);
+      const rgb=color.slice(1).match(/../g).map(v=>parseInt(v,16));
+      const shade=(target,f)=>'rgba('+rgb.map(v=>Math.round(v+(target-v)*f)).join(',')+','+alpha+')';
+      const x=(a.left+a.right)/2,y=(a.top+a.bottom)/2,r=Math.min(a.right-a.left,a.bottom-a.top)/2;
+      const g=chart.ctx.createRadialGradient(x,y,r*.68,x,y,r);
+      g.addColorStop(0,shade(0,.24));g.addColorStop(.18,shade(255,.10));g.addColorStop(.48,shade(255,.22));g.addColorStop(.82,shade(0,.07));g.addColorStop(1,shade(0,.21));
+      cache.values.set(key,g);return g;
+    }
+    const cpPrismChartFinish={
+      id:'cpPrismChartFinish',
+      beforeDatasetsDraw(chart){
+        if(!['debtChart','budgetChart'].includes(chart.canvas?.id))return;
+        const arcs=chart.getDatasetMeta(0).data,arc=arcs.find(a=>a.outerRadius>0);
+        if(!arc)return;
+        const {ctx}=chart,{x,y,outerRadius,innerRadius}=arc;
+        ctx.save();ctx.beginPath();ctx.arc(x,y,(outerRadius+innerRadius)/2,0,Math.PI*2);
+        ctx.lineWidth=Math.max(1,outerRadius-innerRadius);ctx.strokeStyle='#0c1426';ctx.stroke();ctx.restore();
+      },
+      afterDatasetsDraw(chart){
+        if(chart.canvas?.id!=='cpPayoffChart')return;
+        const {ctx,chartArea:a}=chart;if(!a)return;
+        const active=chart.getActiveElements()[0],points=chart.getDatasetMeta(0).data;
+        const last=points[points.length-1];if(!last)return;
+        ctx.save();
+        if(active){const x=active.element.x;ctx.beginPath();ctx.setLineDash([3,4]);ctx.moveTo(x,a.top);ctx.lineTo(x,a.bottom);ctx.strokeStyle='#c7b6ff77';ctx.lineWidth=1;ctx.stroke();ctx.setLineDash([]);}
+        if(Number.isFinite(last.x)&&Number.isFinite(last.y)){ctx.beginPath();ctx.arc(last.x,last.y,4,0,Math.PI*2);ctx.fillStyle='#d9ccff';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#7955df';ctx.stroke();}
+        ctx.restore();
+      }
+    };
+    Chart.register(centerStatsPlugin, smartLabelsPlugin, cpPrismChartFinish);
 
     function switchTab(tabId, btnElement) {
         document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
@@ -3368,8 +3416,8 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 labels: labels,
                 datasets: [{
                     data: dataValues,
-                    backgroundColor: colors.map(c => hexToRGBA(c, 1.0)),
-                    borderColor: 'rgba(16,26,48,.65)',
+                    backgroundColor: context=>cpPrismArcColor(context,colors),
+                    borderColor: 'rgba(220,228,255,.20)',
                     borderWidth: 1,
                     borderRadius: 5,
                     spacing: 2,
@@ -3381,7 +3429,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 responsive: true,
                 maintainAspectRatio: true,
                 layout: { padding: 12 },
-                cutout: '74%',
+                cutout: '71%',
                 animation: cpOceanChartAnimation(),
                 plugins: {
                     legend: { display: false },
@@ -3417,11 +3465,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
         if (!debtChart) return;
         const chartDebts=cpDebtEntries();
         const colors = chartDebts.map((_,i)=>cpOceanDebtColor(i));
-        const updatedColors = colors.map((color, index) => {
-            if (debtSelectedIndex === null) return hexToRGBA(color, 1.0);
-            return index === debtSelectedIndex ? hexToRGBA(color, 1.0) : hexToRGBA(color, 0.2);
-        });
-        debtChart.data.datasets[0].backgroundColor = updatedColors;
+        debtChart.data.datasets[0].backgroundColor = context=>cpPrismArcColor(context,colors,debtSelectedIndex);
         debtChart.update();
 
         const selection = document.getElementById('debtSelection');
@@ -3475,8 +3519,8 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 labels: labels,
                 datasets: [{
                     data: dataValues,
-                    backgroundColor: colors.map(c => hexToRGBA(c, 1.0)),
-                    borderColor: 'rgba(16,26,48,.65)',
+                    backgroundColor: context=>cpPrismArcColor(context,colors),
+                    borderColor: 'rgba(220,228,255,.20)',
                     borderWidth: 1,
                     borderRadius: 5,
                     spacing: 2,
@@ -3487,7 +3531,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 responsive: true,
                 maintainAspectRatio: true,
                 layout: { padding: 12 },
-                cutout: '74%',
+                cutout: '71%',
                 animation: cpOceanChartAnimation(),
                 plugins: {
                     legend: { display: false },
@@ -3523,12 +3567,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
     function updateBudgetChartFocus() {
         if (!budgetChart) return;
         const colors = CP_OCEAN_BUDGET_COLORS;
-        const updatedColors = colors.map((color, index) => {
-            if (budgetSelectedIndex === null) return hexToRGBA(color, 1.0);
-            return index === budgetSelectedIndex ? hexToRGBA(color, 1.0) : hexToRGBA(color, 0.2);
-        });
-
-        budgetChart.data.datasets[0].backgroundColor = updatedColors;
+        budgetChart.data.datasets[0].backgroundColor = context=>cpPrismArcColor(context,colors,budgetSelectedIndex);
         budgetChart.update();
 
         const legendItems = document.querySelectorAll('#budgetLegend .legend-item');
@@ -4118,12 +4157,12 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
           data:{
             labels:Array.from({length:13},(_,i)=>i===0?'Now':i===12?'12 mo':i%3===0?i+' mo':''),
             datasets:[{label:'Balance with minimum payments',data:series,fill:true,
-              borderColor:'#B39BFF',borderWidth:2.5,tension:.25,pointRadius:0,pointHoverRadius:5,pointHoverBackgroundColor:'#E6DDFF',pointHoverBorderColor:'#7955DF',pointHoverBorderWidth:2,
+              borderColor:context=>{const {chart}=context,a=chart.chartArea;if(!a)return '#B39BFF';const g=chart.ctx.createLinearGradient(a.left,0,a.right,0);g.addColorStop(0,'#9277F4');g.addColorStop(.5,'#B39BFF');g.addColorStop(1,'#E3B8FF');return g;},borderWidth:3,cubicInterpolationMode:'monotone',pointRadius:0,pointHoverRadius:5,pointHoverBackgroundColor:'#E6DDFF',pointHoverBorderColor:'#7955DF',pointHoverBorderWidth:2,
               backgroundColor:context=>{
                 const chart=context.chart,area=chart.chartArea;
                 if(!area)return 'rgba(146,119,244,.12)';
                 const g=chart.ctx.createLinearGradient(0,area.top,0,area.bottom);
-                g.addColorStop(0,'rgba(146,119,244,.26)');g.addColorStop(1,'rgba(146,119,244,.015)');return g;
+                g.addColorStop(0,'rgba(146,119,244,.32)');g.addColorStop(.55,'rgba(146,119,244,.10)');g.addColorStop(1,'rgba(146,119,244,.005)');return g;
               }}]
           },
           options:{
