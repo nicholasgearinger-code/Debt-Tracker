@@ -2305,6 +2305,52 @@ body::before{background:radial-gradient(ellipse at 8% 12%,#777bbf55,transparent 
 .cp-profile-actions #cp-signout{color:var(--pw-red)!important}
 @media(prefers-reduced-transparency:reduce){.nav-buttons{background:#dbe4ff!important}.cp-profile-dialog,.modal{background:#e8ecff!important}}
 </style>
+<style id="clearpath-pastel-optics">
+/* Scoped contrast: light surfaces use dark ink; dark payment details retain light ink. */
+#tab-overview .cp-quick-metric #cp-stat-surplus{color:#16654f!important}
+#tab-overview .cp-quick-metric #cp-stat-surplus.cp-negative{color:#a12e50!important}
+#tab-overview #cp-stat-interest,#tab-overview #cp-stat-minimums{color:#86520c!important}
+#tab-overview #cp-stat-principal:not(.cp-negative){color:#16654f!important}
+#tab-overview #cp-stat-principal.cp-negative{color:#a12e50!important}
+#tab-budget #cp-budget-net{color:var(--pw-ink)!important}
+#tab-overview #chartLegend :is(.legend-label,.legend-amount),#tab-budget #budgetLegend :is(.legend-label,.legend-amount){color:#243453!important}
+#tab-budget #budgetLegend .legend-item{background:#f4f8ff!important;border-color:#9faec6!important}
+#tab-overview :is(.cp-forecast-summary,.cp-floating-chart-badge,#debtSelection) :is(span,small,p){color:#405474!important}
+#tab-overview .cp-floating-chart-badge.cp-badge-warning strong{color:#a12e50!important}
+#tab-overview .cp-mini-debt .cp-impact.cp-danger{color:#a12e50!important}
+#tab-overview .cp-mini-debt .cp-impact.cp-caution{color:#86520c!important}
+#tab-overview .cp-mini-debt .cp-impact.cp-good{color:#16654f!important}
+#tab-overview .cp-mini-debt :is(.cp-mini-interest,.cp-mini-principal,.cp-interest-label,.cp-principal-label){color:#243453!important}
+#tab-overview .cp-mini-debt :is(.cp-mini-meta strong,.cp-mini-foot),#tab-debts #debt-list .cp-wallet-debt :is(.cp-wallet-metrics strong,.cp-wallet-names h3){color:#202b49!important}
+#tab-budget #budget-list .cp-budget-transaction :is(strong,small,.cp-transaction-icon){color:#243453!important}
+#tab-budget #budget-list .cp-budget-transaction .cp-green{color:#16654f!important}
+#tab-budget #budget-list .cp-budget-transaction .cp-rose{color:#a12e50!important}
+#tab-bills .cp-bill-calendar .cal-day.has-event:not(.all-paid){background:#fff0ce!important;color:#76480b!important;border-color:#b7914d!important}
+#tab-bills .cp-bill-calendar .cal-day.all-paid{background:#cdeedc!important;color:#155a40!important;border-color:#70a68d!important}
+#tab-bills .cp-bill-calendar .cal-day.is-today{outline-color:#526fb1!important}
+#tab-bills :is(.cp-cal-key,.cp-cal-month-summary,.cal-weekday,.cp-cal-weekday,.cp-calendar-heading){color:#405474!important}
+#tab-bills :is(.cp-cal-nav,.cp-cal-today){background:#f3f7ff!important;color:#243453!important;border-color:#879bbd!important}
+#tab-bills #bills-list .list-item{background:#eef4ff!important;border-color:#aabbd2!important;color:#243453!important}
+#tab-bills #bills-list .list-item :is(.item-info,.item-amount,.sub,h3,strong){color:#243453!important}
+#tab-goals .cp-goal-card :is(.cp-goal-metrics strong,.cp-goal-top h3,.cp-goal-balance){color:#202b49!important}
+#tab-goals .cp-goals-hero :is(strong,p,small,span){color:#243453!important}
+.cp-profile-dialog :is(h2,h3,p,small,label),.modal :is(h2,h3,label,small),.cp-goal-form label{color:#243453!important}
+.cp-profile-dialog .cp-profile-actions button,.modal :is(input,select){color:#243453!important}
+.modal #debtTermsGroup{background:#eef3ff!important;border-color:#9baecb!important;color:#243453!important}
+.modal input::placeholder,.cp-goal-form input::placeholder{color:#65748d!important}
+#tab-debts #debt-list .cp-interest :is(.cp-caption,.cp-impact-caption,.cp-impact-year,.cp-impact-footnote){color:#c9d5ea!important}
+#tab-debts #debt-list .cp-interest :is(.cp-impact-amount,.cp-year-value){color:#fff!important}
+/* Pearlescent highlights and layered optical rims, without overlays intercepting taps. */
+#tab-overview .cp-balance-hero{background:radial-gradient(ellipse at 0% 0%,#fffdf9c9,transparent 56%),radial-gradient(ellipse at 100% 5%,#e1faffb8,transparent 55%),linear-gradient(145deg,#f7dbea,#c3d6fb 52%,#d3ebf1)!important}
+#tab-overview .cp-quick-metric:nth-child(1){background:radial-gradient(ellipse at 5% 0%,#fff9,transparent 63%),linear-gradient(145deg,#d4f5e9,#a8dfd3)!important}
+#tab-overview .cp-quick-metric:nth-child(2){background:radial-gradient(ellipse at 5% 0%,#fff9,transparent 63%),linear-gradient(145deg,#d9e6ff,#b2ccf7)!important}
+#tab-overview .cp-quick-metric:nth-child(3){background:radial-gradient(ellipse at 5% 0%,#fff9,transparent 63%),linear-gradient(145deg,#fce1f1,#e5b8df)!important}
+#tab-overview .cp-glass,#tab-overview .cp-quick-metric,#tab-overview .debt-overview-card,#tab-overview .cp-mini-debt,#tab-debts #debt-list .cp-wallet-debt,#tab-budget>.card,#tab-bills>.card,#tab-goals .card{border-color:#ffffffb8!important;box-shadow:0 10px 26px #070d2940,0 0 18px #d4dfff26,inset 0 2px 0 #ffffffcf,inset 2px 0 3px #ffffff70,inset 0 -3px 8px #819bc440!important}
+#tab-overview .cp-balance-hero,#tab-overview .debt-overview-card,#tab-overview .cp-projection-card,#tab-budget .cp-budget-hero,#tab-goals .cp-goals-hero{background-blend-mode:normal}
+.nav-buttons{background:linear-gradient(150deg,#f0f4ffdc,#c2d0eac9 60%,#e5d3f2d9)!important;border-color:#fff!important;box-shadow:0 12px 28px #0005,0 0 18px #d6dfff40,inset 0 2px 0 #fff,inset 0 -2px 5px #8799c155!important}
+.nav-buttons .btn.active{box-shadow:0 0 14px #fff8,inset 0 2px 0 #fff,inset 0 -2px 4px #9aa8da44!important}
+@media(prefers-reduced-transparency:reduce){.nav-buttons{background:#dbe4ff!important}}
+</style>
 </head>
 <body>
 
@@ -3802,9 +3848,9 @@ body::before{background:radial-gradient(ellipse at 8% 12%,#777bbf55,transparent 
             interaction:{intersect:false,mode:'index'},
             plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
             scales:{
-              x:{grid:{display:false},ticks:{color:'#A09FC0',maxRotation:0,font:{size:10}}},
+              x:{grid:{display:false},ticks:{color:'#405474',maxRotation:0,font:{size:10}}},
               y:{beginAtZero:true,grid:{color:'rgba(196,172,227,.14)'},border:{display:false},
-                ticks:{color:'#A09FC0',font:{size:10},callback:v=>String.fromCharCode(36)+(v>=1000?Math.round(v/1000)+'k':v)}}
+                ticks:{color:'#405474',font:{size:10},callback:v=>String.fromCharCode(36)+(v>=1000?Math.round(v/1000)+'k':v)}}
             }
           }
         });
