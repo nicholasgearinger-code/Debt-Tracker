@@ -2528,34 +2528,46 @@ background:radial-gradient(ellipse at 0% 0%,#d8ffff24,transparent 48%),linear-gr
 @media(prefers-reduced-transparency:reduce){
 #tab-overview .cp-balance-hero,#tab-overview .cp-quick-metric:nth-child(n),#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-monthly-strip,.cp-recurring-overview),#tab-overview .cp-mini-debt:nth-child(n),#tab-debts #debt-list .cp-wallet-debt:nth-child(n),#tab-budget>.card:not(.cp-budget-hero),#tab-budget .cp-budget-hero,#tab-bills>.card,#tab-goals .cp-goals-hero,#tab-goals .cp-goal-card{background:linear-gradient(145deg,var(--pw-glass-a),var(--pw-glass-b))!important}}
 </style>
-<style id="clearpath-prism-b">
-/* Prism B: vivid jewel tones; retain established glass optics and dark inset panels. */
-html{background:#0c1021!important}
-body::before{background:radial-gradient(ellipse at 5% 8%,#5143a85c,transparent 48%),radial-gradient(ellipse at 98% 37%,#255b9a44,transparent 45%),radial-gradient(ellipse at 8% 92%,#863c9c38,transparent 48%),#0c1021!important}
-#tab-overview .cp-balance-hero{--pw-glass-a:#6355df;--pw-glass-b:#4937a9;--pw-glass-c:#a344b7}
-#tab-overview .cp-quick-metric:nth-child(1){--pw-glass-a:#189c87;--pw-glass-b:#14685e;--pw-glass-c:#258e9a}
-#tab-overview .cp-quick-metric:nth-child(2){--pw-glass-a:#7359dc;--pw-glass-b:#453fa8;--pw-glass-c:#6659c9}
-#tab-overview .cp-quick-metric:nth-child(3){--pw-glass-a:#b64da3;--pw-glass-b:#793a94;--pw-glass-c:#9848be}
-#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-monthly-strip,.cp-recurring-overview){--pw-glass-a:#5853ba;--pw-glass-b:#343779;--pw-glass-c:#6746a4}
-#tab-overview .cp-mini-debt,#tab-debts #debt-list .cp-wallet-debt{--pw-glass-a:#6b53d7;--pw-glass-b:#49369e;--pw-glass-c:#8652c9}
-#tab-overview .cp-mini-debt:nth-child(4n+2),#tab-debts #debt-list .cp-wallet-debt:nth-child(4n+2){--pw-glass-a:#367edb;--pw-glass-b:#294ba0;--pw-glass-c:#5369ca}
-#tab-overview .cp-mini-debt:nth-child(4n+3),#tab-debts #debt-list .cp-wallet-debt:nth-child(4n+3){--pw-glass-a:#239d9e;--pw-glass-b:#176673;--pw-glass-c:#287d9e}
-#tab-overview .cp-mini-debt:nth-child(4n+4),#tab-debts #debt-list .cp-wallet-debt:nth-child(4n+4){--pw-glass-a:#b24dba;--pw-glass-b:#743b92;--pw-glass-c:#9852c4}
-#tab-budget .cp-budget-hero{--pw-glass-a:#199e88;--pw-glass-b:#176c74;--pw-glass-c:#367bb6}
-#tab-budget>.card:not(.cp-budget-hero){--pw-glass-a:#288a9e;--pw-glass-b:#305184;--pw-glass-c:#4b5dad}
-#tab-bills>.card{--pw-glass-a:#407ce0;--pw-glass-b:#384aa6;--pw-glass-c:#6553ce}
-#tab-goals .cp-goals-hero{--pw-glass-a:#a054d6;--pw-glass-b:#6941a5;--pw-glass-c:#bb4da5}
-#tab-goals .cp-goal-card[data-category=apartment]{--pw-goal-a:#407ce0;--pw-goal-b:#384aa6}
-#tab-goals .cp-goal-card[data-category=house]{--pw-goal-a:#9360df;--pw-goal-b:#5b42a0}
-#tab-goals .cp-goal-card[data-category=car]{--pw-goal-a:#209d8b;--pw-goal-b:#176c74}
-#tab-goals .cp-goal-card[data-category=vacation]{--pw-goal-a:#b17c3e;--pw-goal-b:#795032}
-#tab-goals .cp-goal-card[data-category=emergency]{--pw-goal-a:#358fc7;--pw-goal-b:#2c538e}
-#tab-goals .cp-goal-card[data-category=other]{--pw-goal-a:#b24dba;--pw-goal-b:#743b92}
-#tab-goals .cp-goals-list>.card:not(.cp-goal-card){--pw-ink:#fff;background:linear-gradient(145deg,#514a9c,#343063)!important;color:#fff!important}
-#tab-debts #debt-list .cp-wallet-debt .cp-interest,#tab-overview :is(.cp-forecast-summary,.cp-floating-chart-badge,#debtSelection),#tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item,#tab-budget #budget-list .cp-budget-transaction,#tab-bills .cp-upcoming-panel,#tab-bills .cp-upcoming-row,#tab-bills #bills-list .list-item{background:#17233c!important;border-color:#a8b9f04d!important}
+<style id="clearpath-unified-prism">
+/* Centralized color roles and surface hierarchy. Earlier structural styles retained. */
+:root{
+--prism-bg:#0c1021;--prism-panel:#17233c;
+--prism-brand:#7955df;--prism-brand-deep:#4937a9;--prism-brand-end:#a344b7;
+--prism-blue:#407ce0;--prism-blue-deep:#294ba0;--prism-blue-end:#5369ca;
+--prism-green:#199e88;--prism-green-deep:#14685e;--prism-green-end:#258e9a;
+--prism-orchid:#b64da3;--prism-orchid-deep:#793a94;--prism-orchid-end:#9848be;
+--prism-positive:#9bf2c8;--prism-info:#a8bcff;--prism-savings:#e9a8e2;--prism-warning:#ffe19b;--prism-negative:#ffc1d2;
+--prism-text:#fff;--prism-secondary:#e6e9ff;
+--prism-hero-radius:22px;--prism-card-radius:16px;
+--prism-border:#a8b9f04d;
+}
+html{background:var(--prism-bg)!important}
+body::before{background:radial-gradient(ellipse at 5% 8%,#5143a85c,transparent 48%),radial-gradient(ellipse at 98% 37%,#255b9a44,transparent 45%),radial-gradient(ellipse at 8% 92%,#863c9c38,transparent 48%),var(--prism-bg)!important}
+#tab-overview .cp-balance-hero,#tab-budget .cp-budget-hero,#tab-goals .cp-goals-hero{
+--pw-glass-a:var(--prism-brand);--pw-glass-b:var(--prism-brand-deep);--pw-glass-c:var(--prism-brand-end);border-radius:var(--prism-hero-radius)!important}
+#tab-overview .cp-quick-metric:nth-child(1){--pw-glass-a:var(--prism-green);--pw-glass-b:var(--prism-green-deep);--pw-glass-c:var(--prism-green-end)}
+#tab-overview .cp-quick-metric:nth-child(2),#tab-overview .cp-mini-debt:nth-child(n),#tab-debts #debt-list .cp-wallet-debt:nth-child(n),#tab-bills>.card{
+--pw-glass-a:var(--prism-blue);--pw-glass-b:var(--prism-blue-deep);--pw-glass-c:var(--prism-blue-end)}
+#tab-overview .cp-quick-metric:nth-child(3){--pw-glass-a:var(--prism-orchid);--pw-glass-b:var(--prism-orchid-deep);--pw-glass-c:var(--prism-orchid-end)}
+#tab-goals .cp-goal-card[data-category]{--pw-goal-a:var(--prism-orchid);--pw-goal-b:var(--prism-orchid-deep)}
+#tab-goals .cp-goal-card{--pw-glass-a:var(--prism-orchid);--pw-glass-b:var(--prism-orchid-deep);--pw-glass-c:var(--prism-orchid-end)}
+#tab-overview .cp-quick-metric:nth-child(n),#tab-overview .cp-mini-debt:nth-child(n),#tab-debts #debt-list .cp-wallet-debt:nth-child(n),#tab-bills>.card,#tab-goals .cp-goal-card{border-radius:var(--prism-card-radius)!important}
+#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-monthly-strip,.cp-recurring-overview),#tab-budget>.card:not(.cp-budget-hero),#tab-goals .cp-goals-list>.card:not(.cp-goal-card){
+--pw-glass-a:#263351;--pw-glass-b:var(--prism-panel);--pw-glass-c:#202b48;
+--pw-ink:var(--prism-text);--pw-muted:var(--prism-secondary);
+background:linear-gradient(145deg,#263351,var(--prism-panel) 65%,#202b48)!important;
+border-radius:var(--prism-card-radius)!important;color:var(--prism-text)!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-interest,#tab-overview :is(.cp-forecast-summary,.cp-floating-chart-badge,#debtSelection),#tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item,#tab-budget #budget-list .cp-budget-transaction,#tab-bills .cp-upcoming-panel,#tab-bills .cp-upcoming-row,#tab-bills #bills-list .list-item{
+background:var(--prism-panel)!important;border-color:var(--prism-border)!important;color:var(--prism-text)!important}
 #tab-debts #debt-list .cp-impact-stat{background:#233253!important}
-#tab-goals .cp-goal-ring{color:#d8c5ff!important}
-#tab-goals .cp-goals-track>div{background:#d8c5ff}
+#tab-overview .cp-quick-metric #cp-stat-income,#tab-overview .cp-quick-metric #cp-stat-surplus:not(.cp-negative),#tab-overview #cp-stat-principal:not(.cp-negative),#tab-budget .cp-budget-hero .cp-green,#tab-budget #budget-list .cp-budget-transaction .cp-green{color:var(--prism-positive)!important}
+#tab-overview .cp-quick-metric #cp-stat-savings{color:var(--prism-savings)!important}
+#tab-overview #cp-stat-interest,#tab-overview #cp-stat-minimums,#tab-bills .cp-upcoming-total{color:var(--prism-warning)!important}
+#tab-overview .cp-quick-metric #cp-stat-surplus.cp-negative,#tab-overview #cp-stat-principal.cp-negative,#tab-budget .cp-budget-hero .cp-rose,#tab-budget #budget-list .cp-budget-transaction .cp-rose{color:var(--prism-negative)!important}
+#tab-goals .cp-goal-ring{color:var(--prism-savings)!important}
+#tab-goals .cp-goals-track>div{background:var(--prism-savings)}
+#tab-goals .cp-goal-update,#tab-goals .cp-goal-top button,#tab-debts .cp-wallet-debt .btn-action,#tab-budget #budget-list .btn-action{
+background:#c4caff26!important;color:var(--prism-text)!important;border:1px solid #c4caff66!important;border-radius:12px!important}
 .nav-buttons{background:linear-gradient(145deg,#e5dcff42,#becbff2e 60%,#edc9fa38)!important}
 .nav-buttons .btn.active{background:linear-gradient(145deg,#f5f1ffa6,#cfc6ff80 62%,#ecc9f973)!important;color:#252044!important}
 .nav-buttons .btn.active .nav-icon{color:#252044!important}
