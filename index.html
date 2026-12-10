@@ -2030,6 +2030,17 @@ input::placeholder,textarea::placeholder{color:#a09fc0}
                 <div class="cp-quick-metric"><span class="cp-quick-icon" aria-hidden="true">ϟ</span><span>Monthly surplus</span><strong id="cp-stat-surplus">—</strong></div>
                 <div class="cp-quick-metric"><span class="cp-quick-icon" aria-hidden="true">♡</span><span id="cp-savings-label">Emergency savings</span><strong id="cp-stat-savings">—</strong></div>
             </div>
+            <div class="card debt-overview-card">
+                <div class="chart-card-heading"><div><div class="card-eyebrow">AT A GLANCE</div><h2 class="card-title">Debt overview</h2></div><span aria-hidden="true">•••</span></div>
+                <p class="card-subtitle">Select a debt to explore your balance.</p>
+    
+                <div class="chart-container debt-chart-container">
+                    <canvas id="debtChart"></canvas>
+                </div>
+    
+                <div id="debtSelection" class="debt-selection" role="status" aria-live="polite" hidden></div>
+                <div class="custom-legend debt-legend" id="chartLegend"></div>
+            </div>
             <div class="cp-recurring-overview" id="cp-recurring-overview" hidden>
                 <div><span class="cp-overline">MONTHLY SPENDING</span><h3>Recurring expenses</h3><small id="cp-recurring-count"></small></div>
                 <strong id="cp-recurring-total">—</strong>
@@ -2071,17 +2082,7 @@ input::placeholder,textarea::placeholder{color:#a09fc0}
             </div>
         </section>
 
-        <div class="card debt-overview-card">
-            <div class="chart-card-heading"><div><div class="card-eyebrow">AT A GLANCE</div><h2 class="card-title">Debt overview</h2></div><span aria-hidden="true">•••</span></div>
-            <p class="card-subtitle">Select a debt to explore your balance.</p>
 
-            <div class="chart-container debt-chart-container">
-                <canvas id="debtChart"></canvas>
-            </div>
-
-            <div id="debtSelection" class="debt-selection" role="status" aria-live="polite" hidden></div>
-            <div class="custom-legend debt-legend" id="chartLegend"></div>
-        </div>
     </div>
 
     <!-- Debts Tab -->
