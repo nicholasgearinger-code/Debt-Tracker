@@ -233,7 +233,16 @@
      const c=calculateGoal(g),cat=categories.find(x=>x[0]===g.category)||categories[5];
      const card=node('article',null,goalList);card.className='cp-goal-card card';card.dataset.category=g.category;
      const top=node('div',null,card);top.className='cp-goal-top';node('span',cat[2],top).className='cp-goal-icon';const name=node('div',null,top);node('h3',g.title,name);node('small',cat[1],name).className='cp-muted';action('Edit',top,()=>editGoal(g));
-     node('strong',money(g.saved),card).className='cp-goal-balance';node('p','of '+money(g.target)+' · '+c.pct.toFixed(1)+'%',card).className='cp-muted';const bar=node('div',null,card);bar.className='cp-goals-track';node('div',null,bar).style.width=c.pct+'%';
+     const progress=node('div',null,card);progress.className='cp-goal-progress-line';
+     const copy=node('div',null,progress);copy.className='cp-goal-progress-copy';
+     node('strong',money(g.saved),copy).className='cp-goal-balance';
+     node('p','of '+money(g.target)+' saved',copy).className='cp-muted';
+     const svgNS='http://www.w3.org/2000/svg';
+     const ring=document.createElementNS(svgNS,'svg');ring.setAttribute('viewBox','0 0 100 100');ring.setAttribute('class','cp-goal-ring');ring.setAttribute('role','img');ring.setAttribute('aria-label',c.pct.toFixed(1)+'% of savings goal completed');
+     function circle(stroke){const el=document.createElementNS(svgNS,'circle');for(const [k,v] of Object.entries({cx:'50',cy:'50',r:'39',fill:'none',stroke,'stroke-width':'7'}))el.setAttribute(k,v);ring.appendChild(el);return el;}
+     circle('#101125').setAttribute('opacity','.65');
+     const arc=circle('currentColor');arc.setAttribute('stroke-linecap','round');arc.setAttribute('transform','rotate(-90 50 50)');arc.setAttribute('stroke-dasharray',String(2*Math.PI*39*Math.min(100,Math.max(0,c.pct))/100)+' '+String(2*Math.PI*39));if(c.pct===0)arc.setAttribute('opacity','0');
+     const percent=document.createElementNS(svgNS,'text');for(const [k,v] of Object.entries({x:'50',y:'55','text-anchor':'middle',fill:'#f2f1ff','font-size':'17','font-weight':'650'}))percent.setAttribute(k,v);percent.textContent=Math.round(c.pct)+'%';ring.appendChild(percent);progress.appendChild(ring);
      const metrics=node('div',null,card);metrics.className='cp-goal-metrics';
      for(const [label,value] of [['Remaining',money(c.remaining)],['Monthly plan',money(g.monthly)],['Est. time',c.remaining===0?'Achieved':c.months===null?'Set contribution':c.months>1200?'Over 100 years':c.months+' mo']]){const m=node('div',null,metrics);node('small',label,m);node('strong',value,m);}
      if(g.deadline)node('p','Target: '+g.deadline+' · '+(c.remaining===0?'Achieved':c.needed===null?'Remaining amount needed by deadline':money(Math.ceil(c.needed*100)/100)+'/mo needed'),card).className='cp-muted';
