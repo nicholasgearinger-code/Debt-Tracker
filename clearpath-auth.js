@@ -21,7 +21,7 @@
  function apply(d){const data={debts:Array.isArray(d?.debts)?d.debts:[],budget:Array.isArray(d?.budget)?d.budget:[],bills:Array.isArray(d?.bills)?d.bills:[]};for(const k of ['debts','budget','bills'])localStorage.setItem('clearpath_'+k,JSON.stringify(data[k]));window.ClearPathBoot(data);}
  async function enter(session){
    if(api.ready && user?.id===session?.user?.id)return;
-   const run=++generation; api.ready=false;if(dialog.open)dialog.close();user=session?.user||null;
+   const run=++generation; api.ready=false;if(dialog.open)dialog.close();if(profile.open)profile.close();user=session?.user||null;
    if(!user){authPanel.hidden=false;account.style.display='none';message('');return;}
    try{
      const {data,error}=await client.from('user_finances').select('data,revision').eq('user_id',user.id).maybeSingle();
@@ -126,6 +126,18 @@
  backups.onclick=()=>{if(!api.ready||!user)return;if(!dialog.open)dialog.showModal();loadVersions(true);};
  dialog.addEventListener('close',()=>{viewRun++;list.replaceChildren();feedback.textContent='';});
 
+ // Compact account control: retain existing action handlers by moving the buttons.
+ const profile=document.createElement('dialog');profile.className='cp-profile-dialog';profile.setAttribute('aria-label','Your account');document.body.append(profile);
+ const profileHead=node('div',null,profile);profileHead.className='cp-profile-head';node('h2','Your account',profileHead);action('Close',profileHead,()=>profile.close());
+ const email=$('cp-user-email');email.classList.add('cp-profile-email');profile.append(email);
+ const profileActions=node('div',null,profile);profileActions.className='cp-profile-actions';
+ retry.textContent='Cloud synchronization';backups.textContent='Backup & Restore';profileActions.append(retry,backups,$('cp-signout'));
+ const profileButton=document.createElement('button');profileButton.type='button';profileButton.className='cp-profile-button';profileButton.setAttribute('aria-label','Open account menu');profileButton.setAttribute('aria-haspopup','dialog');profileButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg>';account.append(profileButton);
+ profileButton.onclick=()=>{if(api.ready&&user&&!profile.open)profile.showModal();};
+ const oldBackupClick=backups.onclick;backups.onclick=()=>{profile.close();oldBackupClick();};
+ const oldRetryClick=retry.onclick;retry.onclick=()=>{profile.close();oldRetryClick();};
+ // Place account control in the header without changing authentication.
+ const header=document.querySelector('.header');if(header){header.append(account);header.style.position='relative';header.style.paddingRight='0';account.style.marginTop='8px';}
  window.addEventListener('online',()=>{if(pending)flush();else refreshCloud();});
  window.addEventListener('offline',()=>state('Offline','#fbbf24'));
  window.addEventListener('focus',()=>{if(pending&&!blocked)flush();else refreshCloud();});
