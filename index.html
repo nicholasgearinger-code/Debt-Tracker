@@ -2014,6 +2014,23 @@ input::placeholder,textarea::placeholder{color:#a09fc0}
 @media(min-width:900px){.dashboard-container{max-width:850px}.cp-wallet-debt .cp-wallet-balance{font-size:2.2rem}#debt-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}#debt-list>.list-item{min-width:0;margin:0}.cp-budget-group{max-width:100%}}
 @media(prefers-reduced-motion:no-preference){.tab-content.active{animation:cpSectionEnter .16s ease-out}@keyframes cpSectionEnter{from{opacity:.65;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}}
 </style>
+<style id="clearpath-budget-compact">
+/* Explicit grid defeats legacy mobile list-item flex direction and centering. */
+#tab-budget #budget-list{display:block;gap:0}
+#tab-budget #budget-list .cp-budget-group{display:block;margin:0 0 18px}
+#tab-budget #budget-list .cp-budget-group:last-child{margin-bottom:0}
+#tab-budget #budget-list .cp-group-label{margin:16px 2px 9px;font-size:.73rem;letter-spacing:.025em;color:#b1b0ce}
+#tab-budget #budget-list .cp-budget-transaction{display:grid!important;grid-template-columns:36px minmax(0,1fr) auto;grid-template-rows:auto;align-items:center!important;justify-items:stretch!important;text-align:left!important;gap:10px;padding:12px 10px;margin:6px 0;min-height:70px;min-width:0;width:100%;border-radius:13px;background:#1b1d35;border:1px solid #36385c;box-shadow:none}
+#tab-budget #budget-list .cp-transaction-icon{width:36px;height:36px;align-self:center;justify-self:start;margin:0;font-size:1.15rem;background:#303254}
+#tab-budget #budget-list .cp-transaction-name{min-width:0;text-align:left;align-self:center;margin:0;overflow-wrap:anywhere}
+#tab-budget #budget-list .cp-transaction-name strong{font-size:.87rem;line-height:1.25;font-weight:650}
+#tab-budget #budget-list .cp-transaction-name small{font-size:.7rem;line-height:1.35;margin-top:4px}
+#tab-budget #budget-list .cp-transaction-right{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:3px;text-align:right;min-width:0;margin:0}
+#tab-budget #budget-list .cp-transaction-right strong{font-size:.86rem;white-space:nowrap;letter-spacing:-.025em}
+#tab-budget #budget-list .cp-transaction-right .btn-action{width:auto;min-height:32px;padding:4px 9px;margin:0;font-size:.7rem;line-height:1.2;border-radius:8px;background:#303254;color:#c7d2fe}
+#tab-budget #budget-list .cp-budget-transaction:focus-within{border-color:#a5b4fc}
+@media(max-width:360px){#tab-budget #budget-list .cp-budget-transaction{grid-template-columns:28px minmax(0,1fr) auto;gap:7px;padding:10px 7px}#tab-budget #budget-list .cp-transaction-icon{width:28px;height:28px}#tab-budget #budget-list .cp-transaction-right strong{font-size:.78rem}#tab-budget #budget-list .cp-transaction-name strong{font-size:.8rem}}
+</style>
 </head>
 <body>
 
