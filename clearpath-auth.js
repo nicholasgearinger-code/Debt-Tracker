@@ -9,13 +9,13 @@
  authPanel.hidden=false;
  let user=null, timer=null, busy=false, pending=null, generation=0, lastSaved=null, revision=null, blocked=false;
  const sync=document.createElement('span');sync.setAttribute('role','status');sync.style.cssText='font-size:12px;font-weight:600;white-space:normal';account.insertBefore(sync,$('cp-signout'));
- function state(label,color='#94a3b8'){sync.textContent=label;sync.style.color=color;}
- function saved(){state('Cloud saved · '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}),'#10b981');}
+ function state(label,color='#a09fc0'){sync.textContent=label;sync.style.color=color;}
+ function saved(){state('Cloud saved · '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}),'#34d399');}
  function draftKey(){return 'clearpath_pending_'+user.id;}
  function keepDraft(){try{localStorage.setItem(draftKey(),JSON.stringify({revision,data:pending}));return true;}catch(e){state('Local backup failed — keep this page open','#f87171');return false;}}
  function clearDraft(){try{localStorage.removeItem(draftKey());}catch(e){}}
  function conflict(){blocked=true;state('Conflict — newer cloud data; local draft retained','#fbbf24');}
- async function refreshCloud(){if(!api.ready||!user||pending||busy||blocked||dialog.open)return;const run=generation;try{const {data,error}=await client.from('user_finances').select('data,revision').eq('user_id',user.id).maybeSingle();if(error||run!==generation||pending||busy)return;if(data&&data.revision!==revision){api.ready=false;revision=data.revision;apply(data.data);lastSaved=JSON.stringify(localSnapshot());api.ready=true;state('Updated from cloud','#10b981');}}catch(e){}}
+ async function refreshCloud(){if(!api.ready||!user||pending||busy||blocked||dialog.open)return;const run=generation;try{const {data,error}=await client.from('user_finances').select('data,revision').eq('user_id',user.id).maybeSingle();if(error||run!==generation||pending||busy)return;if(data&&data.revision!==revision){api.ready=false;revision=data.revision;apply(data.data);lastSaved=JSON.stringify(localSnapshot());api.ready=true;state('Updated from cloud','#34d399');}}catch(e){}}
  function message(s){status.textContent=s;}
  function localSnapshot(){return {debts:JSON.parse(localStorage.getItem('clearpath_debts')||'[]'),budget:JSON.parse(localStorage.getItem('clearpath_budget')||'[]'),bills:JSON.parse(localStorage.getItem('clearpath_bills')||'[]')};}
  function apply(d){const data={debts:Array.isArray(d?.debts)?d.debts:[],budget:Array.isArray(d?.budget)?d.budget:[],bills:Array.isArray(d?.bills)?d.bills:[]};for(const k of ['debts','budget','bills'])localStorage.setItem('clearpath_'+k,JSON.stringify(data[k]));window.ClearPathBoot(data);}
@@ -33,7 +33,7 @@
        if(['debts','budget','bills'].some(k=>legacy[k].length))localStorage.setItem('clearpath_legacy_backup',JSON.stringify(legacy));
      }
      revision=data?.revision??null;pending=null;blocked=false;apply(d);lastSaved=JSON.stringify(localSnapshot());
-     api.ready=true;state('Cloud connected','#10b981');
+     api.ready=true;state('Cloud connected','#34d399');
      try{const draft=JSON.parse(localStorage.getItem(draftKey())||'null');if(draft?.data){pending=draft.data;if(draft.revision!==revision){conflict();}else{api.ready=false;apply(pending);api.ready=true;state('Unsaved changes — retrying','#fbbf24');timer=setTimeout(flush,100);}}}catch(e){}authPanel.hidden=true;account.style.display='flex';$('cp-user-email').textContent=user.email||'Signed in';
    }catch(e){authPanel.hidden=false;message('Unable to load private account data: '+e.message);}
  }
@@ -71,23 +71,23 @@
 
  // Backup center uses the same authenticated client and revision guard as cloud sync.
  const backups=document.createElement('button');backups.type='button';backups.textContent='Backups';account.insertBefore(backups,$('cp-signout'));account.style.flexWrap='wrap';
- const dialog=document.createElement('dialog');dialog.setAttribute('aria-label','Backup and Restore Center');dialog.style.cssText='width:min(94vw,560px);max-height:85dvh;overflow:auto;border:1px solid #40506c;border-radius:20px;background:#17223b;color:#f1f5f9;padding:20px;margin:auto;box-shadow:0 20px 70px #0008';
+ const dialog=document.createElement('dialog');dialog.setAttribute('aria-label','Backup and Restore Center');dialog.style.cssText='width:min(94vw,560px);max-height:85dvh;overflow:auto;border:1px solid #36385c;border-radius:20px;background:#20213b;color:#f2f1ff;padding:20px;margin:auto;box-shadow:0 20px 70px #0008';
  document.body.append(dialog);
- const css=document.createElement('style');css.textContent='dialog::backdrop{background:#08101dcc} .cp-backup-btn{border:1px solid #40506c;border-radius:10px;background:#243356;color:#fff;padding:10px 12px;cursor:pointer;font:inherit} .cp-backup-btn:disabled{opacity:.45;cursor:default}';document.head.append(css);
+ const css=document.createElement('style');css.textContent='dialog::backdrop{background:#08091acc} .cp-backup-btn{border:1px solid #36385c;border-radius:10px;background:#303254;color:#fff;padding:10px 12px;cursor:pointer;font:inherit} .cp-backup-btn:disabled{opacity:.45;cursor:default}';document.head.append(css);
  function node(tag,value,parent){const el=document.createElement(tag);if(value!=null)el.textContent=value;if(parent)parent.append(el);return el;}
  function action(label,parent,fn){const b=node('button',label,parent);b.type='button';b.className='cp-backup-btn';b.onclick=fn;return b;}
  function downloadVersion(row){const blob=new Blob([JSON.stringify({format:'clearpath-backup-v1',revision:row.revision,saved_at:row.saved_at,data:row.data},null,2)],{type:'application/json'});const u=URL.createObjectURL(blob);const link=document.createElement('a');link.href=u;link.download='clearpath-version-'+row.revision+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(u),30000);}
  const head=node('div',null,dialog);head.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px';node('h2','Backup & Restore',head);action('Close',head,()=>dialog.close());
- const info=node('p','Every successful cloud save creates a recoverable version. Restoring creates a new version, leaving previous backups intact.',dialog);info.style.cssText='color:#b8c4d6;font-size:13px;margin:12px 0';
+ const info=node('p','Every successful cloud save creates a recoverable version. Restoring creates a new version, leaving previous backups intact.',dialog);info.style.cssText='color:#b1b0ce;font-size:13px;margin:12px 0';
  const feedback=node('p','',dialog);feedback.setAttribute('role','status');feedback.style.color='#fbbf24';
  const list=node('div',null,dialog);const more=action('Load older versions',dialog,()=>loadVersions(false));more.hidden=true;
  let page=0,viewRun=0,loading=false;
  const money=n=>Number(n||0).toLocaleString('en-US',{style:'currency',currency:'USD'});
  function isDebt(d){return d.kind!=='recurring';}
  function renderVersion(row,owner,run){
-   const card=node('section',null,list);card.style.cssText='border:1px solid #40506c;border-radius:14px;padding:14px;margin:10px 0;background:#101a30';
+   const card=node('section',null,list);card.style.cssText='border:1px solid #36385c;border-radius:14px;padding:14px;margin:10px 0;background:#181a32';
    node('h3','Version '+row.revision+(row.revision===revision?' · Current':''),card);
-   const date=node('p',new Date(row.saved_at).toLocaleString(),card);date.style.cssText='font-size:12px;color:#94a3b8;margin:6px 0';
+   const date=node('p',new Date(row.saved_at).toLocaleString(),card);date.style.cssText='font-size:12px;color:#a09fc0;margin:6px 0';
    const d=row.data||{},debts=(d.debts||[]).filter(isDebt),budget=d.budget||[],bills=d.bills||[];
    node('p',money(debts.reduce((sum,item)=>sum+(Number(item.amount)||0),0))+' debt · '+debts.length+' debts · '+budget.length+' budget entries · '+bills.length+' bills',card);
    const detail=node('details',null,card);detail.style.margin='10px 0';node('summary','Preview records',detail);
