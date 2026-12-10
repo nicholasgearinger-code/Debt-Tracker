@@ -1,4 +1,3 @@
-// Set these two PUBLIC values from Supabase > Project Settings > API.
-// NEVER paste a service_role or secret key here.
-window.CLEARPATH_SUPABASE_URL = '';
-window.CLEARPATH_SUPABASE_ANON_KEY = '';
+// Public browser configuration; access is enforced by row-level security.
+window.CLEARPATH_SUPABASE_URL = 'https://cjexvxqpmsumgizulpym.supabase.co';
+window.CLEARPATH_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNqZXh2eHFwbXN1bWdpenVscHltIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI5NDQ4NjMsImV4cCI6MjEwODUyMDg2M30.sg_8DvvPRjwCrHtZV1igKUpNOX7CXXtmL7AhvVzwV_Y";
