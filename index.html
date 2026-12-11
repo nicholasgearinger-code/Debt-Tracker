@@ -2639,6 +2639,49 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
 #chartLegend .legend-color,#budgetLegend .legend-color{box-shadow:inset 0 1px 1px #fff5!important;width:11px!important;height:11px!important;flex-basis:11px!important}
 #tab-overview #debtSelection{background:linear-gradient(135deg,#26304c,#151f35)!important}
 </style>
+<style id="clearpath-crystal-wallet-phase1">
+/* Phase 1: wallet layout and type only. Retain Prism materials, palette, charts and navigation. */
+:root{--cw-space:16px;--cw-gap:12px;--cw-pad:18px;--cw-title:1.125rem;--cw-label:.78rem}
+.dashboard-container{gap:var(--cw-space)!important}
+.dashboard-container .header{margin-bottom:0!important}
+.dashboard-container .header h1{font-size:clamp(1.65rem,5.5vw,2.15rem)!important;font-weight:650!important;letter-spacing:-.045em!important;line-height:1.15}
+.dashboard-container .header p{font-size:.8rem!important;font-weight:400!important;letter-spacing:0!important;line-height:1.4}
+#tab-overview .cp-premium-hero{gap:var(--cw-space)!important}
+#tab-overview .cp-balance-hero,#tab-budget .cp-budget-hero,#tab-goals .cp-goals-hero{padding:22px!important;gap:12px!important;min-height:0!important}
+#tab-overview .cp-balance-hero .cp-overline,#tab-budget .cp-budget-hero .cp-overline,#tab-goals .cp-goals-hero .cp-overline{font-size:.85rem!important;text-transform:none!important;letter-spacing:0!important;font-weight:500!important}
+#tab-overview .cp-balance-hero #cp-stat-debt,#tab-budget #cp-budget-net,#tab-goals .cp-goals-total{font-size:clamp(1.95rem,8vw,2.8rem)!important;line-height:1.12!important;letter-spacing:-.045em!important;font-weight:600!important}
+#tab-overview .cp-hero-bottom{gap:12px!important;align-items:center!important}
+#tab-overview .cp-hero-bottom #cp-active-debt-label{font-size:.8rem!important}
+#tab-overview .cp-hero-link{min-height:36px;padding:8px 12px!important;font-size:.78rem!important}
+#tab-overview .cp-quick-metrics{gap:8px!important;grid-template-columns:repeat(3,minmax(0,1fr))!important}
+#tab-overview .cp-quick-metric:nth-child(n){padding:12px 10px 18px!important;gap:6px!important;min-width:0;justify-content:flex-start}
+#tab-overview .cp-quick-metric:nth-child(n)>span:not(.cp-quick-icon){font-size:.72rem!important;line-height:1.3!important;min-height:2.6em!important}
+#tab-overview .cp-quick-metric:nth-child(n)>strong{font-size:clamp(.9rem,3.5vw,1.22rem)!important;letter-spacing:-.025em!important;line-height:1.15!important}
+#tab-overview .cp-monthly-strip{padding:14px 7px!important;margin:0!important;gap:0!important}
+#tab-overview .cp-monthly-strip>div{padding:2px 8px!important;min-width:0}
+#tab-overview .cp-monthly-strip span{font-size:.71rem!important;letter-spacing:0!important;text-transform:none!important;line-height:1.3!important;min-height:2.6em;display:block}
+#tab-overview .cp-monthly-strip strong{font-size:clamp(.9rem,3.4vw,1.15rem)!important;font-weight:600!important;letter-spacing:-.02em}
+#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-recurring-overview),#tab-budget>.card:not(.cp-budget-hero),#tab-bills>.card,#tab-debts>.card,#tab-goals .cp-goal-card,#tab-goals .cp-goals-list>.card:not(.cp-goal-card){padding:var(--cw-pad)!important}
+#tab-overview :is(.chart-card-heading,.cp-projection-heading,.cp-overview-debts-header),.tab-content .card-header-flex{gap:12px!important;align-items:center!important;margin-bottom:8px!important}
+.tab-content :is(.card-title,.cp-projection-heading h2,.cp-overview-debts-header h2){font-size:var(--cw-title)!important;line-height:1.25!important;font-weight:650!important;letter-spacing:-.025em!important;text-transform:none!important;margin:0!important}
+.tab-content :is(.card-subtitle,.cp-debt-section-note,.cp-projection-note){font-size:.8rem!important;font-weight:400!important;line-height:1.5!important;letter-spacing:0!important}
+#tab-overview .cp-debt-section-note{margin-top:-9px!important}
+#tab-overview .cp-overview-debt-list,#debt-list,#budget-list,#bills-list,#tab-goals .cp-goals-list{gap:var(--cw-gap)!important}
+#tab-overview .cp-mini-debt:nth-child(n),#tab-debts #debt-list .cp-wallet-debt:nth-child(n){padding:16px!important;margin:0!important;gap:12px!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-wallet-balance{font-size:clamp(1.55rem,6vw,2rem)!important;font-weight:600!important}
+#tab-debts #debt-list .cp-wallet-metrics{gap:10px!important}
+#tab-debts #debt-list .cp-wallet-metrics span,#tab-overview .cp-mini-meta span{font-size:.75rem!important;line-height:1.35!important;letter-spacing:0!important;text-transform:none!important}
+#tab-debts #debt-list .cp-wallet-metrics strong,#tab-overview .cp-mini-meta strong{font-weight:600!important;font-variant-numeric:tabular-nums}
+#tab-debts #debt-list .cp-wallet-names h3,#tab-goals .cp-goal-top h3{font-size:1rem!important;font-weight:600!important;line-height:1.3}
+#tab-budget .cp-budget-pair{gap:12px!important}
+#tab-budget .cp-budget-pair span{font-size:.8rem!important;letter-spacing:0!important}
+#tab-budget #budget-list .cp-budget-transaction,#tab-bills #bills-list .list-item{padding:12px!important;margin:0!important}
+.tab-content .btn-add{min-height:38px!important;padding:9px 13px!important;border-radius:12px!important;font-size:.8rem!important;font-weight:600!important;white-space:nowrap}
+#tab-bills .cp-calendar-toolbar{margin-block:16px 10px!important}
+#tab-bills .cp-upcoming-panel{margin-top:16px!important;padding:14px!important}
+#tab-goals .cp-goal-card{gap:12px!important}
+@media(max-width:390px){:root{--cw-pad:14px;--cw-space:14px}#tab-overview .cp-balance-hero,#tab-budget .cp-budget-hero,#tab-goals .cp-goals-hero{padding:18px!important}#tab-overview .cp-quick-metric:nth-child(n){padding-inline:8px!important}#tab-overview .cp-monthly-strip>div{padding-inline:5px!important}}
+</style>
 </head>
 <body>
 
@@ -2660,7 +2703,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
     <div id="tab-overview" class="tab-content active">
         <section class="cp-premium-hero" aria-label="Your financial snapshot">
             <div class="cp-glass cp-balance-hero">
-                <div class="cp-hero-top"><span class="cp-overline">TOTAL OUTSTANDING DEBT</span><span class="cp-hero-glyph" aria-hidden="true">◇</span></div>
+                <div class="cp-hero-top"><span class="cp-overline">Outstanding debt</span></div>
                 <strong id="cp-stat-debt">—</strong>
                 <div class="cp-hero-bottom"><span id="cp-active-debt-label">Active debts</span><button type="button" class="cp-hero-link" onclick="switchTab('debts',document.querySelectorAll('.nav-buttons .btn')[1])">View debts <span aria-hidden="true">↗</span></button></div>
             </div>
@@ -2669,8 +2712,13 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 <div class="cp-quick-metric"><span class="cp-quick-icon" aria-hidden="true">ϟ</span><span>Monthly surplus</span><strong id="cp-stat-surplus">—</strong></div>
                 <div class="cp-quick-metric"><span class="cp-quick-icon" aria-hidden="true">♡</span><span id="cp-savings-label">Emergency savings</span><strong id="cp-stat-savings">—</strong></div>
             </div>
+            <div class="cp-monthly-strip cp-glass" aria-label="Monthly debt payment overview">
+                <div><span>Minimum payments</span><strong id="cp-stat-minimums">—</strong></div>
+                <div><span>Monthly interest</span><strong id="cp-stat-interest">—</strong></div>
+                <div><span>Debt reduction</span><strong id="cp-stat-principal">—</strong></div>
+            </div>
             <div class="card debt-overview-card">
-                <div class="chart-card-heading"><div><div class="card-eyebrow">AT A GLANCE</div><h2 class="card-title">Debt overview</h2></div><span aria-hidden="true">•••</span></div>
+                <div class="chart-card-heading"><div><h2 class="card-title">Debt breakdown</h2></div></div>
                 <p class="card-subtitle">Select a debt to explore your balance.</p>
     
                 <div class="chart-container debt-chart-container">
@@ -2681,17 +2729,13 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 <div class="custom-legend debt-legend" id="chartLegend"></div>
             </div>
             <div class="cp-recurring-overview" id="cp-recurring-overview" hidden>
-                <div><span class="cp-overline">MONTHLY SPENDING</span><h3>Recurring expenses</h3><small id="cp-recurring-count"></small></div>
+                <div><span class="cp-overline">Monthly spending</span><h3>Recurring expenses</h3><small id="cp-recurring-count"></small></div>
                 <strong id="cp-recurring-total">—</strong>
                 <p id="cp-recurring-note"></p>
             </div>
-            <div class="cp-monthly-strip cp-glass" aria-label="Monthly debt payment overview">
-                <div><span>MINIMUM PAYMENTS</span><strong id="cp-stat-minimums">—</strong></div>
-                <div><span>MONTHLY INTEREST</span><strong id="cp-stat-interest">—</strong></div>
-                <div><span>DEBT REDUCTION</span><strong id="cp-stat-principal">—</strong></div>
-            </div>
+
             <div class="cp-glass cp-projection-card">
-                <div class="cp-projection-heading"><div><span class="cp-overline">YOUR MOMENTUM</span><h2>Debt payoff progress</h2></div><span class="cp-forecast-pill">Projected · minimums</span></div>
+                <div class="cp-projection-heading"><div><h2>Debt payoff progress</h2></div><span class="cp-forecast-pill">Projected · minimums</span></div>
                 <div class="cp-forecast-summary">
                     <span id="cp-forecast-title">12-month outlook</span>
                     <strong id="cp-forecast-remaining">Calculating…</strong>
@@ -2702,7 +2746,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
                 <div id="cp-forecast-missing" class="cp-forecast-missing" hidden></div>
             </div>
             <div class="cp-overview-debts-header">
-                <div><span class="cp-overline">THE BIG PICTURE</span><h2>Your debts</h2></div>
+                <div><h2>Your debts</h2></div>
                 <button type="button" class="cp-view-all" onclick="switchTab('debts', document.querySelectorAll('.nav-buttons .btn')[1])">View all ↗</button>
             </div>
             <div class="cp-debt-section-note" id="cp-debt-section-note">Balances and interest estimates from your saved accounts</div>
@@ -2738,7 +2782,7 @@ background:linear-gradient(145deg,#202a44e8,#17233cf0 65%,#1b263ee8)!important;b
 
     <!-- Budget Tab -->
     <div id="tab-budget" class="tab-content">
-        <section class="card cp-budget-hero"><span class="cp-overline">MONTHLY SURPLUS</span><strong id="cp-budget-net">—</strong><div class="cp-budget-meter"><div id="cp-budget-allocated"></div></div><p id="cp-budget-ratio" class="cp-muted"></p><div class="cp-budget-pair"><div><span>Income</span><strong class="cp-green" id="cp-budget-in">—</strong></div><div><span>Expenses</span><strong class="cp-rose" id="cp-budget-out">—</strong></div></div></section>
+        <section class="card cp-budget-hero"><span class="cp-overline">Monthly surplus</span><strong id="cp-budget-net">—</strong><div class="cp-budget-meter"><div id="cp-budget-allocated"></div></div><p id="cp-budget-ratio" class="cp-muted"></p><div class="cp-budget-pair"><div><span>Income</span><strong class="cp-green" id="cp-budget-in">—</strong></div><div><span>Expenses</span><strong class="cp-rose" id="cp-budget-out">—</strong></div></div></section>
         <div class="card">
             <h2 class="card-title" style="margin-bottom: 6px;">Cash flow breakdown</h2>
             <p class="card-subtitle">Recorded income and spending categories.</p>
