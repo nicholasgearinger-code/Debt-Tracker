@@ -2830,6 +2830,27 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
 .tab-content :is(.progress-bar-bg,.cp-budget-meter){background:#dfe8f2!important}
 @media(prefers-reduced-transparency:reduce){.nav-buttons{background:#f7faff!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
 </style>
+<style id="clearpath-crystal-dock-v2">
+/* Clear optical dock: layered edge lighting, low-opacity glass and legible controls. */
+.nav-buttons{
+ background:radial-gradient(ellipse at 12% 0%,#ffffff70,transparent 55%),linear-gradient(155deg,#ffffff38 0%,#e8f2ff1f 43%,#c5ddf02e 76%,#ffffff59 100%)!important;
+ border:1px solid #ffffffd9!important;border-top-color:#fff!important;border-bottom-color:#a9c4dc9c!important;
+ box-shadow:0 8px 26px #294e7526,0 2px 7px #294e7514,inset 0 1px 1px #ffffffed,inset 1px 0 2px #ffffff9e,inset 0 -2px 4px #7299bd24!important;
+ -webkit-backdrop-filter:blur(12px) saturate(175%) contrast(1.04)!important;backdrop-filter:blur(12px) saturate(175%) contrast(1.04)!important;
+}
+.nav-buttons .btn:not(.active),.nav-buttons .btn:not(.active) .nav-icon{color:#354e68!important;text-shadow:0 1px 2px #ffffffc9!important}
+.nav-buttons .btn.active{
+ background:radial-gradient(ellipse at 15% 0%,#ffffffb8,transparent 65%),linear-gradient(150deg,#ffffff60,#b8d7f448 52%,#d9f1fc72)!important;
+ border:1px solid #ffffffed!important;border-bottom-color:#91b6d67d!important;
+ box-shadow:0 2px 7px #345f9224,inset 0 1px 1px #fff,inset 0 -2px 3px #7da7d42b,inset 1px 0 2px #ffffffb0!important;color:#164e89!important;
+}
+.nav-buttons .btn.active .nav-icon{color:#164e89!important}
+.nav-buttons .btn{transition:background-color .23s ease,color .23s ease,box-shadow .23s ease,transform .18s ease!important}
+.nav-buttons .btn:active{transform:scale(.96)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.nav-buttons{background:#edf5fcf0!important}}
+@media(prefers-reduced-transparency:reduce){.nav-buttons{background:#f7faff!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.nav-buttons .btn.active{background:#dceafb!important}}
+@media(prefers-reduced-motion:reduce){.nav-buttons .btn{transition:none!important;transform:none!important}}
+</style>
 </head>
 <body>
 
