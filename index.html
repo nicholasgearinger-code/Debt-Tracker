@@ -3281,7 +3281,7 @@ body::before{background:radial-gradient(ellipse at 8% 5%,#3561a442,transparent 4
     }
     function cpPrismArcColor(context,colors,selected=null){
       const chart=context.chart,index=context.dataIndex;
-      const color=colors[index]||'#8B6CFF',alpha=1;
+      const color=colors[index]||'#548FE8',alpha=1;
       const a=chart.chartArea;
       if(!a||a.right<=a.left||a.bottom<=a.top)return hexToRGBA(color,.72*alpha);
       let cache=cpPrismGradientCache.get(chart);
@@ -4359,22 +4359,22 @@ body::before{background:radial-gradient(ellipse at 8% 5%,#3561a442,transparent 4
           data:{
             labels:Array.from({length:13},(_,i)=>i===0?'Now':i===12?'12 mo':i%3===0?i+' mo':''),
             datasets:[{label:'Balance with minimum payments',data:series,fill:true,
-              borderColor:context=>{const {chart}=context,a=chart.chartArea;if(!a)return '#B39BFF';const g=chart.ctx.createLinearGradient(a.left,0,a.right,0);g.addColorStop(0,'#9277F4');g.addColorStop(.5,'#B39BFF');g.addColorStop(1,'#E3B8FF');return g;},borderWidth:3,cubicInterpolationMode:'monotone',pointRadius:0,pointHoverRadius:5,pointHoverBackgroundColor:'#E6DDFF',pointHoverBorderColor:'#7955DF',pointHoverBorderWidth:2,
+              borderColor:context=>{const {chart}=context,a=chart.chartArea;if(!a)return '#86B7F8';const g=chart.ctx.createLinearGradient(a.left,0,a.right,0);g.addColorStop(0,'#467FDC');g.addColorStop(.5,'#86B7F8');g.addColorStop(1,'#8EDCE9');return g;},borderWidth:3,cubicInterpolationMode:'monotone',pointRadius:0,pointHoverRadius:5,pointHoverBackgroundColor:'#D7EDFF',pointHoverBorderColor:'#467FDC',pointHoverBorderWidth:2,
               backgroundColor:context=>{
                 const chart=context.chart,area=chart.chartArea;
-                if(!area)return 'rgba(146,119,244,.12)';
+                if(!area)return 'rgba(70,127,220,.12)';
                 const g=chart.ctx.createLinearGradient(0,area.top,0,area.bottom);
-                g.addColorStop(0,'rgba(146,119,244,.32)');g.addColorStop(.55,'rgba(146,119,244,.10)');g.addColorStop(1,'rgba(146,119,244,.005)');return g;
+                g.addColorStop(0,'rgba(70,127,220,.32)');g.addColorStop(.55,'rgba(70,127,220,.10)');g.addColorStop(1,'rgba(70,127,220,.005)');return g;
               }}]
           },
           options:{
             responsive:true,maintainAspectRatio:false,
             interaction:{intersect:false,mode:'index'},
             animation:window.matchMedia('(prefers-reduced-motion: reduce)').matches?false:{duration:350},
-            plugins:{legend:{display:false},tooltip:{backgroundColor:'#101a30',titleColor:'#c1cbe2',bodyColor:'#ffffff',borderColor:'#a8b9f055',borderWidth:1,cornerRadius:10,padding:12,displayColors:false,callbacks:{title:items=>items.length?(items[0].dataIndex===0?'Now':items[0].dataIndex+' months'):'',label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
+            plugins:{legend:{display:false},tooltip:{backgroundColor:'#101e30',titleColor:'#c1d0e3',bodyColor:'#ffffff',borderColor:'#a9c7e655',borderWidth:1,cornerRadius:10,padding:12,displayColors:false,callbacks:{title:items=>items.length?(items[0].dataIndex===0?'Now':items[0].dataIndex+' months'):'',label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
             scales:{
               x:{grid:{display:false},ticks:{color:'#d6e8f2',maxRotation:0,font:{size:10}}},
-              y:{beginAtZero:true,grid:{color:'rgba(193,203,226,.09)'},border:{display:false},
+              y:{beginAtZero:true,grid:{color:'rgba(193,208,227,.09)'},border:{display:false},
                 ticks:{color:'#d6e8f2',font:{size:10},callback:v=>String.fromCharCode(36)+(v>=1000?Math.round(v/1000)+'k':v)}}
             }
           }
