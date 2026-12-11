@@ -2874,6 +2874,51 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
 @media(prefers-reduced-transparency:reduce){.nav-buttons,.nav-buttons.cw-liquid-ready{background:#f7faff!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.nav-buttons::before,.nav-buttons::after{display:none!important}.cw-liquid-lens{background:#dceafb!important}.cw-liquid-lens::before{display:none}}
 @media(prefers-reduced-motion:reduce){.nav-buttons .btn{transition:none!important;transform:none!important}}
 </style>
+<style id="clearpath-liquid-expansion-a">
+/* Liquid Crystal Wallet: selective optical materials; no blur on dense rows. */
+:root{--lc-rim:inset 0 2px 2px #fffffff0,inset 1px 0 3px #ffffffb0,inset 0 -3px 5px #87a6c62c;--lc-shadow:0 5px 16px #2b50751a,0 1px 4px #2b50750e;--lc-clear:linear-gradient(155deg,#ffffffb8,#f4f9ff65 48%,#d6e9f748 82%,#ffffffa0)}
+#tab-overview .cp-balance-hero,#tab-budget .cp-budget-hero,#tab-goals .cp-goals-hero{
+ --lc-a:#407acb;--lc-b:#244f90;--lc-c:#327e98;
+ background:radial-gradient(ellipse at 8% 0%,#ffffff48,transparent 48%),radial-gradient(ellipse at 83% 118%,#b3f5ff48,transparent 44%),linear-gradient(120deg,transparent 28%,#ffffff12 43%,transparent 60%),linear-gradient(145deg,var(--lc-a),var(--lc-b) 62%,var(--lc-c))!important;
+ border-radius:26px!important;border:1px solid #ffffffcf!important;border-bottom-color:#98c7e6a8!important;
+ box-shadow:0 9px 24px #234a882c,inset 0 2px 2px #ffffffac,inset 2px 0 3px #e5f6ff56,inset 0 -4px 8px #a4e9ff36!important;
+}
+#tab-budget .cp-budget-hero{--lc-a:#288b9b;--lc-b:#22536e;--lc-c:#377da6}
+#tab-goals .cp-goals-hero{--lc-a:#8270c9;--lc-b:#494486;--lc-c:#647bb4}
+#tab-overview .cp-quick-metric:nth-child(n){
+ --lc-tint:#86c7ad45;--lc-caustic:#75c7ab46;
+ background:radial-gradient(ellipse at 8% 0%,#ffffffdc,transparent 48%),radial-gradient(ellipse at 80% 110%,var(--lc-caustic),transparent 57%),linear-gradient(155deg,#ffffff75,var(--lc-tint) 56%,#ffffff90)!important;
+ border:1px solid #ffffffed!important;border-bottom-color:#acc6d77c!important;border-radius:20px!important;
+ box-shadow:var(--lc-shadow),var(--lc-rim)!important;
+}
+#tab-overview .cp-quick-metric:nth-child(2){--lc-tint:#8ab9ed42;--lc-caustic:#83cde94a}
+#tab-overview .cp-quick-metric:nth-child(3){--lc-tint:#b6a1e84a;--lc-caustic:#bfa6ec46}
+#tab-overview .cp-quick-metric:nth-child(n) .cp-quick-icon{align-self:flex-start;padding:5px 7px;border-radius:50%;background:#ffffff70;border:1px solid #ffffffd9;box-shadow:inset 0 1px #fff}
+#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-monthly-strip),#tab-budget>.card:has(#budgetChart){
+ background:var(--lc-clear)!important;border:1px solid #ffffffed!important;border-bottom-color:#b8cddf80!important;border-radius:22px!important;box-shadow:var(--lc-shadow),var(--lc-rim)!important;
+}
+#tab-overview .chart-container canvas,#tab-budget .chart-container canvas{filter:drop-shadow(0 3px 4px #385f8520)!important}
+#tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item{
+ background:linear-gradient(155deg,#ffffffb0,#e9f3fb66)!important;border:1px solid #ffffffdc!important;border-bottom-color:#c5d8e780!important;border-radius:14px!important;box-shadow:0 2px 5px #2b50750b,inset 0 1px #fff!important;
+ transition:opacity .28s ease,transform .25s cubic-bezier(.2,.75,.3,1),box-shadow .25s ease!important;
+}
+#tab-overview #chartLegend .legend-item[aria-pressed=true],#tab-budget #budgetLegend .legend-item[aria-pressed=true]{
+ background:radial-gradient(ellipse at 10% 0%,#ffffffef,transparent 65%),linear-gradient(145deg,#e6f4ffb0,#b9dcf28c)!important;border:1px solid #fffffffa!important;border-bottom-color:#85b4d5a0!important;box-shadow:var(--lc-shadow),var(--lc-rim)!important;transform:scale(1.01)
+}
+#chartLegend .legend-item:active,#budgetLegend .legend-item:active{transform:scale(.975)!important}
+#chartLegend .legend-color,#budgetLegend .legend-color{border-radius:50%!important;box-shadow:inset 0 2px 2px #ffffffad,inset 0 -2px 2px #28496c36,0 1px 3px #28496c22!important}
+#tab-overview :is(#debtSelection,.cp-floating-chart-badge,.cp-forecast-summary){
+ background:radial-gradient(ellipse at 15% 0%,#ffffffef,transparent 60%),linear-gradient(145deg,#ffffffb8,#d9ebf8aa)!important;border:1px solid #ffffffed!important;border-bottom-color:#a8c5dc90!important;border-radius:17px!important;box-shadow:var(--lc-shadow),var(--lc-rim)!important;
+}
+#tab-overview .cp-floating-chart-badge{-webkit-backdrop-filter:blur(8px) saturate(145%);backdrop-filter:blur(8px) saturate(145%)}
+#tab-overview .cp-hero-link{background:linear-gradient(145deg,#ffffff39,#b9e6ff19)!important;border-color:#ffffff80!important;box-shadow:inset 0 1px #ffffffa0,inset 0 -2px #c2edff30!important}
+@media(prefers-reduced-transparency:reduce){
+ #tab-overview .cp-quick-metric:nth-child(n),#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-monthly-strip),#tab-budget>.card:has(#budgetChart),#tab-overview :is(#debtSelection,.cp-floating-chart-badge,.cp-forecast-summary){background:#fff!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+ #tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item{background:#f5f8fb!important}
+ #tab-overview #chartLegend .legend-item[aria-pressed=true],#tab-budget #budgetLegend .legend-item[aria-pressed=true]{background:#e0effc!important}
+}
+@media(prefers-reduced-motion:reduce){#chartLegend .legend-item,#budgetLegend .legend-item{transition:none!important;transform:none!important}}
+</style>
 </head>
 <body>
 
@@ -3394,9 +3439,9 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       const shade=(target,f,opacity)=>'rgba('+rgb.map(v=>Math.round(v+(target-v)*f)).join(',')+','+(alpha*opacity)+')';
       const x=(a.left+a.right)/2,y=(a.top+a.bottom)/2,r=Math.min(a.right-a.left,a.bottom-a.top)/2;
       const g=chart.ctx.createRadialGradient(x,y,r*.62,x,y,r);
-      g.addColorStop(0,shade(255,.24,.83));g.addColorStop(.12,shade(255,.43,.85));
-      g.addColorStop(.30,shade(0,.04,.65));g.addColorStop(.53,shade(255,.09,.65));
-      g.addColorStop(.76,shade(255,.27,.79));g.addColorStop(.92,shade(255,.48,.91));g.addColorStop(1,shade(0,.12,.89));
+      g.addColorStop(0,shade(255,.40,.86));g.addColorStop(.12,shade(255,.60,.92));
+      g.addColorStop(.30,shade(0,.05,.72));g.addColorStop(.53,shade(255,.04,.58));
+      g.addColorStop(.76,shade(255,.20,.76));g.addColorStop(.92,shade(255,.58,.92));g.addColorStop(1,shade(0,.10,.92));
       cache.values.set(key,g);return g;
     }
     const cpPrismChartFinish={
@@ -3442,8 +3487,8 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
             ctx.beginPath();ctx.arc(x,y,mid,a,b);ctx.lineWidth=t*.68;ctx.strokeStyle=gloss;ctx.stroke();
             const rim=ctx.createLinearGradient(x-outerRadius,y-outerRadius,x+outerRadius,y+outerRadius);
             rim.addColorStop(0,'#ffffffed');rim.addColorStop(.28,'#ffffff86');rim.addColorStop(.56,'#ffffff15');rim.addColorStop(.82,'#c6eaff8c');rim.addColorStop(1,'#ffffffc4');
-            ctx.beginPath();ctx.arc(x,y,outerRadius-1.7,a,b);ctx.lineWidth=1.5;ctx.strokeStyle=rim;ctx.stroke();
-            ctx.beginPath();ctx.arc(x,y,innerRadius+1.8,a,b);ctx.lineWidth=1.15;ctx.strokeStyle=rim;ctx.stroke();
+            ctx.beginPath();ctx.arc(x,y,outerRadius-1.7,a,b);ctx.lineWidth=1.8;ctx.strokeStyle=rim;ctx.stroke();
+            ctx.beginPath();ctx.arc(x,y,innerRadius+1.8,a,b);ctx.lineWidth=1.4;ctx.strokeStyle=rim;ctx.stroke();
             const caustic=ctx.createLinearGradient(x,y-outerRadius,x,y+outerRadius);
             caustic.addColorStop(0,'#ffffff00');caustic.addColorStop(.55,'#ffffff00');caustic.addColorStop(1,'#d7f4ff4d');
             ctx.beginPath();ctx.arc(x,y,innerRadius+t*.2,a,b);ctx.lineWidth=Math.max(1,t*.12);ctx.strokeStyle=caustic;ctx.stroke();
@@ -4472,7 +4517,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
             responsive:true,maintainAspectRatio:false,
             interaction:{intersect:false,mode:'index'},
             animation:window.matchMedia('(prefers-reduced-motion: reduce)').matches?false:{duration:350},
-            plugins:{legend:{display:false},tooltip:{backgroundColor:'#101e30',titleColor:'#c1d0e3',bodyColor:'#ffffff',borderColor:'#a9c7e655',borderWidth:1,cornerRadius:10,padding:12,displayColors:false,callbacks:{title:items=>items.length?(items[0].dataIndex===0?'Now':items[0].dataIndex+' months'):'',label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
+            plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(246,251,255,.95)',titleColor:'#53677d',bodyColor:'#192b43',borderColor:'#98badb',borderWidth:1,cornerRadius:16,padding:13,displayColors:false,callbacks:{title:items=>items.length?(items[0].dataIndex===0?'Now':items[0].dataIndex+' months'):'',label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
             scales:{
               x:{grid:{display:false},ticks:{color:'#53677d',maxRotation:0,font:{size:10}}},
               y:{beginAtZero:true,grid:{color:'rgba(83,103,125,.12)'},border:{display:false},
