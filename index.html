@@ -2725,6 +2725,54 @@ body::before{background:radial-gradient(ellipse at 8% 5%,#5143a84d,transparent 4
  .nav-buttons .btn.active{background:#f6edff!important}
 }
 </style>
+<style id="clearpath-crystal-wallet-phase3">
+/* Crystal Wallet: semantic palette, shared cool-neutral surfaces. */
+:root{
+ --prism-bg:#0c1424;--prism-panel:#17283e;
+ --prism-brand:#467fdc;--prism-brand-deep:#234a88;--prism-brand-end:#3b7f9d;
+ --prism-blue:#548fe8;--prism-blue-deep:#254d88;--prism-blue-end:#4478b6;
+ --prism-green:#36c9a4;--prism-green-deep:#207d6e;--prism-green-end:#369da6;
+ --prism-orchid:#a88be8;--prism-orchid-deep:#6954a5;--prism-orchid-end:#8275c5;
+ --prism-positive:#9cebd3;--prism-info:#a5cfff;--prism-savings:#d1bcff;--prism-warning:#f5d39a;--prism-negative:#ffb4c3;
+ --prism-secondary:#dce7f5;--prism-border:#a9c7e64d;
+ --pro-label:#c1d0e3;--pro-surface-a:#24374e;--pro-surface-b:#18283d;--pro-surface-c:#203249;
+ --cw-crystal-rim:#d6eeffae;--cw-crystal-edge:#b5d5f45c;
+ --cw-crystal-shadow:0 10px 26px #0005,inset 0 1px #e5f6ff8c,inset 1px 0 1px #c9e4ff32,inset 0 -2px 5px #08172a38;
+ --cw-frost-shadow:0 5px 16px #0003,inset 0 1px #d5e8fa35;
+ --cw-frost:radial-gradient(ellipse at 0% 0%,#d5eaff0e,transparent 62%),linear-gradient(145deg,#24374ed9,#18283de8 65%,#203249dc);
+ --cw-inset:linear-gradient(145deg,#101e30e6,#15283ce8);
+}
+html,body{background-color:var(--prism-bg)!important}
+body::before{background:radial-gradient(ellipse at 8% 5%,#3561a442,transparent 46%),radial-gradient(ellipse at 100% 36%,#267f9540,transparent 47%),radial-gradient(ellipse at 80% 100%,#6a559c25,transparent 45%),var(--prism-bg)!important}
+#tab-overview .cp-balance-hero,#tab-budget .cp-budget-hero,#tab-goals .cp-goals-hero{
+ --cw-hero-a:#467fdcb8;--cw-hero-b:#234a88d1;--cw-hero-c:#3b7f9db3;
+ background:radial-gradient(ellipse at 0% 0%,#e7f4ff32,transparent 46%),linear-gradient(120deg,#fff0 22%,#e3f2ff0d 35%,#fff0 47%,#e8f7ff12 74%,#fff0 85%),linear-gradient(145deg,var(--cw-hero-a),var(--cw-hero-b) 62%,var(--cw-hero-c))!important;
+ border-top-color:var(--cw-crystal-rim)!important;border-left-color:#d0e8ff70!important;
+}
+#tab-budget .cp-budget-hero{--cw-hero-a:#268b9cb8;--cw-hero-b:#22536ed1;--cw-hero-c:#326b9fb3}
+#tab-goals .cp-goals-hero{--cw-hero-a:#8270c9b8;--cw-hero-b:#494486d1;--cw-hero-c:#5774adb3}
+#tab-overview .cp-quick-metric:nth-child(2){--pro-accent:#8edce9}
+#tab-overview .cp-quick-metric #cp-stat-income{color:var(--prism-positive)!important}
+#tab-overview .cp-quick-metric #cp-stat-surplus:not(.cp-negative){color:#a3e4ee!important}
+#tab-overview .cp-quick-metric #cp-stat-savings{color:var(--prism-savings)!important}
+#tab-overview #cp-stat-minimums{color:var(--prism-info)!important}
+#tab-overview #cp-stat-interest{color:var(--prism-warning)!important}
+#tab-overview #cp-stat-principal:not(.cp-negative){color:var(--prism-positive)!important}
+#tab-overview #chartLegend .legend-item[aria-pressed=true],#tab-budget #budgetLegend .legend-item[aria-pressed=true]{background:#24445de6!important;border-color:#93d6eda8!important}
+.nav-buttons{background:radial-gradient(ellipse at 8% 0%,#f4faff24,transparent 55%),linear-gradient(145deg,#d5e8ff2f,#b6d3e91e 60%,#bde7ee2a)!important;border-color:#c9e5f675!important;border-top-color:#edf8ffb0!important}
+.nav-buttons .btn.active{background:radial-gradient(ellipse at 0% 0%,#ffffffa0,transparent 62%),linear-gradient(145deg,#e9f5ffb0,#bfdcff90 62%,#b2e9ed80)!important;color:#17324a!important;border-color:#e6f6ffab!important}
+.nav-buttons .btn.active .nav-icon{color:#17324a!important}
+.cp-profile-button{background:linear-gradient(145deg,#e3f1ff,#b9d9e9)!important;color:#17324a!important}
+.cp-profile-dialog,.modal{background:linear-gradient(145deg,#edf5fcf5,#d4e4f0f2)!important}
+.tab-content :is(button,.btn,.btn-action):focus-visible{outline-color:#a3e4ee}
+@media(prefers-reduced-transparency:reduce){
+ #tab-overview .cp-balance-hero{background:linear-gradient(145deg,#467fdc,#234a88 62%,#3b7f9d)!important}
+ #tab-budget .cp-budget-hero{background:linear-gradient(145deg,#268b9c,#22536e 62%,#326b9f)!important}
+ #tab-goals .cp-goals-hero{background:linear-gradient(145deg,#8270c9,#494486 62%,#5774ad)!important}
+ #tab-overview .cp-quick-metric:nth-child(n),#tab-overview .cp-mini-debt:nth-child(n),#tab-debts #debt-list .cp-wallet-debt:nth-child(n),#tab-bills>.card,#tab-goals .cp-goal-card,#tab-overview :is(.debt-overview-card,.cp-projection-card,.cp-monthly-strip,.cp-recurring-overview),#tab-budget>.card:not(.cp-budget-hero),#tab-goals .cp-goals-list>.card:not(.cp-goal-card){background:linear-gradient(145deg,#24374e,#18283d)!important}
+ .nav-buttons{background:#d9e9f5!important}.nav-buttons .btn.active{background:#f0f8ff!important}.cp-profile-dialog,.modal{background:#e6eff7!important}
+}
+</style>
 </head>
 <body>
 
@@ -3307,8 +3355,8 @@ body::before{background:radial-gradient(ellipse at 8% 5%,#5143a84d,transparent 4
         const active=chart.getActiveElements()[0],points=chart.getDatasetMeta(0).data;
         const last=points[points.length-1];if(!last)return;
         ctx.save();
-        if(active){const x=active.element.x;ctx.beginPath();ctx.setLineDash([3,4]);ctx.moveTo(x,a.top);ctx.lineTo(x,a.bottom);ctx.strokeStyle='#c7b6ff77';ctx.lineWidth=1;ctx.stroke();ctx.setLineDash([]);}
-        if(Number.isFinite(last.x)&&Number.isFinite(last.y)){ctx.beginPath();ctx.arc(last.x,last.y,4,0,Math.PI*2);ctx.fillStyle='#d9ccff';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#7955df';ctx.stroke();}
+        if(active){const x=active.element.x;ctx.beginPath();ctx.setLineDash([3,4]);ctx.moveTo(x,a.top);ctx.lineTo(x,a.bottom);ctx.strokeStyle='#a5cfff77';ctx.lineWidth=1;ctx.stroke();ctx.setLineDash([]);}
+        if(Number.isFinite(last.x)&&Number.isFinite(last.y)){ctx.beginPath();ctx.arc(last.x,last.y,4,0,Math.PI*2);ctx.fillStyle='#d7edff';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#467fdc';ctx.stroke();}
         ctx.restore();
       }
     };
@@ -3543,8 +3591,8 @@ body::before{background:radial-gradient(ellipse at 8% 5%,#5143a84d,transparent 4
     }
 
     /* --- Debt Chart --- */
-    const CP_OCEAN_DEBT_COLORS=['#8B6CFF','#5C8FFF','#2DC7C4','#D96ACF','#F0B45A','#7BA7FF','#BDA8FF','#66D7E8','#C98BFF','#63D6A1','#F08CA7','#A7C8FF'];
-    const CP_OCEAN_BUDGET_COLORS=['#2DC7A3','#EE8FA8','#B89CFF'];
+    const CP_OCEAN_DEBT_COLORS=['#548FE8','#36C9C5','#A88BE8','#74D9AE','#E8B86C','#86B7F8','#D2B9F5','#68CDE9','#7885D8','#49B79E','#E99AAA','#A9C9DF'];
+    const CP_OCEAN_BUDGET_COLORS=['#36C9A4','#E99AAA','#A88BE8'];
     function cpOceanDebtColor(index){return CP_OCEAN_DEBT_COLORS[index % CP_OCEAN_DEBT_COLORS.length];}
     function cpOceanChartAnimation(){
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false :
