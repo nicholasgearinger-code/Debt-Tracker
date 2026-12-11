@@ -2852,11 +2852,27 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
 @media(prefers-reduced-motion:reduce){.nav-buttons .btn{transition:none!important;transform:none!important}}
 </style>
 <style id="clearpath-liquid-dock">
-.nav-buttons.cw-liquid-ready{isolation:isolate;background:radial-gradient(ellipse at 18% 0%,#ffffff80,transparent 54%),linear-gradient(165deg,#ffffff25,#e4f1fc18 48%,#c5ddf033 82%,#ffffff65)!important}
-.nav-buttons.cw-liquid-ready>.btn{position:relative;z-index:1;background:transparent!important;border-color:transparent!important;box-shadow:none!important}
-.nav-buttons.cw-liquid-ready>.btn.active{background:transparent!important;border-color:transparent!important;box-shadow:none!important}
-.cw-liquid-lens{position:absolute;left:0;top:0;z-index:0;pointer-events:none;border-radius:18px;box-sizing:border-box;transform-origin:50% 50%;background:radial-gradient(ellipse at 18% 0%,#ffffffe0,transparent 62%),linear-gradient(150deg,#ffffff60,#b8d7f440 52%,#d9f1fc80);border:1px solid #ffffffed;border-bottom-color:#91b6d69c;box-shadow:0 3px 9px #345f9228,inset 0 2px 2px #fff,inset 0 -3px 5px #7da7d436,inset 2px 0 3px #ffffffc0,inset -1px 0 2px #ffffff80}
-@media(prefers-reduced-transparency:reduce){.nav-buttons.cw-liquid-ready{background:#f7faff!important}.cw-liquid-lens{background:#dceafb}}
+/* Water-droplet optics across the entire floating dock; preserve fixed positioning. */
+.nav-buttons,.nav-buttons.cw-liquid-ready{
+ isolation:isolate;overflow:hidden;border-radius:28px!important;
+ background:radial-gradient(ellipse at 16% 0%,#ffffff45,transparent 46%),radial-gradient(ellipse at 85% 100%,#c2e3ff22,transparent 52%),linear-gradient(165deg,#ffffff20,#e7f2ff0c 38%,#bcdcf31c 72%,#ffffff38)!important;
+ border:1px solid #ffffffd1!important;border-top-color:#fffffffa!important;border-left-color:#ffffffe0!important;border-bottom-color:#91b7d68c!important;
+ box-shadow:0 10px 28px #294e7529,0 2px 8px #294e7519,inset 0 1px 1px #fffffff2,inset 1px 0 2px #ffffffb3,inset 0 -2px 6px #7299bd2e!important;
+ -webkit-backdrop-filter:blur(8px) saturate(225%) contrast(1.1) brightness(1.05)!important;backdrop-filter:blur(8px) saturate(225%) contrast(1.1) brightness(1.05)!important;
+}
+.nav-buttons::before,.nav-buttons::after{content:""!important;display:block!important;position:absolute!important;inset:0!important;pointer-events:none!important;border-radius:inherit!important;z-index:0!important;transform:none!important;filter:none!important;opacity:1!important}
+.nav-buttons::before{background:linear-gradient(180deg,#ffffff54 0%,#ffffff12 12%,transparent 32%),radial-gradient(ellipse at 18% 2%,#ffffff65,transparent 47%)!important;box-shadow:inset 0 2px 3px #ffffffa0!important}
+.nav-buttons::after{background:radial-gradient(ellipse at 75% 110%,#84d6ff2e,transparent 56%),linear-gradient(180deg,transparent 62%,#add2ee19)!important;box-shadow:inset 0 -2px 4px #699bc73d,inset -2px 0 3px #ffffff7a!important}
+.nav-buttons.cw-liquid-ready>.btn,.nav-buttons.cw-liquid-ready>.btn.active{position:relative;z-index:2;background:transparent!important;border-color:transparent!important;box-shadow:none!important}
+.nav-buttons .btn:not(.active),.nav-buttons .btn:not(.active) .nav-icon{color:#36506a!important;text-shadow:0 1px 2px #ffffffc7!important}
+.nav-buttons .btn.active,.nav-buttons .btn.active .nav-icon{color:#164e89!important}
+.nav-buttons .btn{transition:color .24s ease,text-shadow .24s ease,transform .18s ease!important}
+.nav-buttons .btn:active{transform:scale(.965)}
+.cw-liquid-lens{position:absolute;left:0;top:0;z-index:1;pointer-events:none;border-radius:18px;box-sizing:border-box;transform-origin:50% 50%;background:radial-gradient(ellipse at 14% 0%,#ffffffb8,transparent 58%),radial-gradient(ellipse at 78% 100%,#aae1ff33,transparent 54%),linear-gradient(150deg,#ffffff6b,#b8d7f42e 48%,#d9f1fc57);border:1px solid #fffffff0;border-top-color:#fff;border-bottom-color:#91b6d68c;box-shadow:0 3px 10px #345f922e,inset 0 2px 2px #fffffff5,inset 0 -3px 5px #7da7d438,inset 2px 0 3px #ffffffcc,inset -1px 0 2px #ffffff8a}
+.cw-liquid-lens::before{content:"";position:absolute;inset:1px;border-radius:inherit;background:linear-gradient(180deg,#ffffff40,transparent 42%),radial-gradient(ellipse at 24% 6%,#ffffff45,transparent 56%);pointer-events:none}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.nav-buttons,.nav-buttons.cw-liquid-ready{background:#edf5fce6!important}}
+@media(prefers-reduced-transparency:reduce){.nav-buttons,.nav-buttons.cw-liquid-ready{background:#f7faff!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.nav-buttons::before,.nav-buttons::after{display:none!important}.cw-liquid-lens{background:#dceafb!important}.cw-liquid-lens::before{display:none}}
+@media(prefers-reduced-motion:reduce){.nav-buttons .btn{transition:none!important;transform:none!important}}
 </style>
 </head>
 <body>
@@ -4573,14 +4589,14 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
    lens.style.width=next.w+'px';lens.style.height=next.h+'px';lens.style.transform='translate('+next.x+'px,'+next.y+'px)';
    dock.classList.add('cw-liquid-ready');
    if(animate&&old&&!motion.matches&&typeof lens.animate==='function'){
-      const dx=old.x-next.x,dy=old.y-next.y,stretch=Math.min(1.32,1+Math.abs(dx)/Math.max(next.w,1)*.09);
+      const dx=old.x-next.x,dy=old.y-next.y,stretch=Math.min(1.42,1+Math.abs(dx)/Math.max(next.w,1)*.12);
       const frame=(x,y,sx,sy)=>({transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')'});
       animation=lens.animate([
        {...frame(old.x+(old.w-next.w)/2,old.y+(old.h-next.h)/2,old.w/next.w,old.h/next.h),offset:0},
        {...frame(next.x+dx*.42,next.y+dy*.42,stretch,.92),offset:.38},
        {...frame(next.x-dx*.035,next.y,0.97,1.035),offset:.79},
        {...frame(next.x,next.y,1,1),offset:1}
-      ],{duration:420,easing:'cubic-bezier(.22,.75,.24,1)',fill:'none'});
+      ],{duration:460,easing:'cubic-bezier(.20,.78,.20,1)',fill:'none'});
    }
    last=next;
  }
