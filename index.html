@@ -2963,6 +2963,39 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
 @media(prefers-reduced-motion:reduce){.modal-overlay.active,.modal-overlay.active>.modal,.cp-profile-dialog[open]{animation:none!important}.tab-content :is(button,.btn-action),.modal-actions button,.cp-profile-dialog button,.cp-profile-button{transition:none!important;transform:none!important}}
 @media(prefers-reduced-transparency:reduce){.modal-overlay,.cp-profile-dialog::backdrop{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:#19344c80!important}.modal,.cp-profile-dialog{background:#f5faff!important}}
 </style>
+<style id="clearpath-light-readability">
+:root{--mw-ink:#142438;--mw-muted:#394d63;--mw-blue:#194f92;--mw-green:#116349;--mw-aqua:#125d70;--mw-violet:#59418d;--mw-rose:#a12c47;--mw-amber:#805213;--text-main:var(--mw-ink);--text-sub:var(--mw-muted)}
+.dashboard-container,.tab-content{--pw-ink:var(--mw-ink);--pw-muted:var(--mw-muted);--pro-label:var(--mw-muted);color:var(--mw-ink)!important}
+#tab-overview .cp-quick-metric:nth-child(n)>span:not(.cp-quick-icon),#tab-overview .cp-monthly-strip span,#tab-overview .cp-mini-debt :is(.cp-mini-meta span,.cp-mini-foot,.cp-interest-label,.cp-principal-label),#tab-debts #debt-list .cp-wallet-debt :is(.cp-wallet-label,.cp-wallet-metrics span,.progress-labels,.sub,.cp-muted),#tab-goals .cp-goal-card :is(.cp-goal-metrics small,.cp-muted),.tab-content :is(.card-subtitle,.cp-debt-section-note,.cp-projection-note){color:var(--mw-muted)!important;font-weight:500!important;font-size:.8rem!important;line-height:1.4!important}
+#tab-overview .cp-quick-metric:nth-child(n)>strong{font-weight:700!important}
+#tab-overview .cp-mini-debt :is(.cp-mini-interest,.cp-mini-principal,.cp-mini-meta strong),#tab-debts #debt-list .cp-wallet-debt :is(.cp-wallet-metrics strong,.cp-wallet-names h3),#tab-goals .cp-goal-card :is(.cp-goal-metrics strong,.cp-goal-top h3,.cp-goal-balance){color:var(--mw-ink)!important}
+#tab-overview .cp-mini-debt .cp-impact{background:#eaf5ef!important;color:var(--mw-green)!important}
+#tab-overview .cp-mini-debt .cp-impact.cp-danger{background:#fcecf0!important;color:var(--mw-rose)!important}
+#tab-overview .cp-mini-debt .cp-impact.cp-caution{background:#fbf2df!important;color:var(--mw-amber)!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-interest :is(.cp-caption,.cp-impact-caption,.cp-impact-year,.cp-impact-footnote,.cp-muted){color:var(--mw-muted)!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-interest :is(.cp-impact-amount,.cp-year-value){color:var(--mw-ink)!important}
+#tab-overview :is(.cp-forecast-summary,.cp-floating-chart-badge,#debtSelection) :is(span,small,p){color:var(--mw-muted)!important}
+#tab-overview #chartLegend .legend-label,#tab-budget #budgetLegend .legend-label{color:var(--mw-muted)!important;font-size:.88rem!important;font-weight:550!important}
+#tab-overview #chartLegend .legend-amount,#tab-budget #budgetLegend .legend-amount{color:var(--mw-ink)!important;font-size:.9rem!important;font-weight:650!important}
+#chartLegend .legend-item.dimmed,#budgetLegend .legend-item.dimmed{opacity:.82!important}
+#tab-budget #budget-list .cp-budget-transaction :is(strong,small,.cp-transaction-icon),#tab-bills #bills-list .list-item :is(.item-info,.item-amount,.sub,h3,strong){color:var(--mw-ink)!important}
+#tab-budget #budget-list .cp-budget-transaction small,#tab-bills #bills-list .list-item .sub{color:var(--mw-muted)!important}
+#tab-budget #budget-list .cp-budget-transaction .cp-green{color:var(--mw-green)!important}
+#tab-budget #budget-list .cp-budget-transaction .cp-rose{color:var(--mw-rose)!important}
+#tab-budget #budget-list .cp-budget-transaction .cp-lavender{color:var(--mw-violet)!important}
+#tab-bills :is(.cp-cal-key,.cp-cal-month-summary,.cal-weekday,.cp-cal-weekday,.cp-calendar-heading,.cp-upcoming-panel h3,.cp-upcoming-row strong,.cp-cal-bill-row strong){color:var(--mw-ink)!important}
+#tab-overview .cp-recurring-overview :is(h3,strong),#tab-overview .cp-recurring-row strong{color:var(--mw-ink)!important}
+#tab-overview .cp-recurring-overview :is(small,p,.cp-overline),#tab-debts .cp-recurring-help{color:var(--mw-muted)!important}
+#tab-overview .cp-recurring-row,#tab-overview .cp-forecast-missing,#debtTermsGroup{background:#f5f8fb!important;border-color:var(--mw-edge)!important;color:var(--mw-ink)!important}
+#tab-goals .cp-goal-ring text{fill:var(--mw-ink)!important}
+.modal :is(h2,h3,label,small,p),.cp-profile-dialog :is(h2,h3,p,small,label){color:var(--mw-ink)!important}
+.modal :is(input,select,textarea),.cp-goal-form :is(input,select){font-size:16px!important;color:var(--mw-ink)!important}
+.modal input::placeholder,.cp-goal-form input::placeholder{color:var(--mw-muted)!important;opacity:1}
+.nav-buttons .btn:not(.active),.nav-buttons .btn:not(.active) .nav-icon{color:#263e55!important}
+.nav-buttons .btn.active,.nav-buttons .btn.active .nav-icon{color:#12477f!important}
+.nav-buttons .btn{font-weight:600!important}
+#tab-overview .cp-balance-hero :is(strong,span,p),#tab-budget .cp-budget-hero :is(strong,span,p),#tab-goals .cp-goals-hero :is(strong,span,p,h2,small),#tab-overview .cp-balance-hero .cp-hero-link{color:#fff!important}
+</style>
 </head>
 <body>
 
@@ -3360,7 +3393,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
 
             // Label Subtext
             ctx.font = '500 '+Math.max(10,Math.min(12,radius*.11))+'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto';
-            ctx.fillStyle = '#53677d';
+            ctx.fillStyle = '#394d63';
             ctx.fillText(opts.labelText || '',centerX,centerY+20,radius*1.24);
 
             ctx.restore();
@@ -4561,11 +4594,11 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
             responsive:true,maintainAspectRatio:false,
             interaction:{intersect:false,mode:'index'},
             animation:window.matchMedia('(prefers-reduced-motion: reduce)').matches?false:{duration:350},
-            plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(246,251,255,.95)',titleColor:'#53677d',bodyColor:'#192b43',borderColor:'#98badb',borderWidth:1,cornerRadius:16,padding:13,displayColors:false,callbacks:{title:items=>items.length?(items[0].dataIndex===0?'Now':items[0].dataIndex+' months'):'',label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
+            plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(246,251,255,.95)',titleColor:'#394d63',bodyColor:'#192b43',borderColor:'#98badb',borderWidth:1,cornerRadius:16,padding:13,displayColors:false,callbacks:{title:items=>items.length?(items[0].dataIndex===0?'Now':items[0].dataIndex+' months'):'',label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
             scales:{
-              x:{grid:{display:false},ticks:{color:'#53677d',maxRotation:0,font:{size:10}}},
+              x:{grid:{display:false},ticks:{color:'#394d63',maxRotation:0,font:{size:10}}},
               y:{beginAtZero:true,grid:{color:'rgba(83,103,125,.12)'},border:{display:false},
-                ticks:{color:'#53677d',font:{size:10},callback:v=>String.fromCharCode(36)+(v>=1000?Math.round(v/1000)+'k':v)}}
+                ticks:{color:'#394d63',font:{size:10},callback:v=>String.fromCharCode(36)+(v>=1000?Math.round(v/1000)+'k':v)}}
             }
           }
         });
