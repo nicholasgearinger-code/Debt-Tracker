@@ -4072,8 +4072,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float radius=uShape.x,halfW=uShape.y,start=uShape.z,span=uShape.w;
             float len=length(p),angle=atan(p.y,p.x),theta=wrap(angle-start);
             bool full=span>TAU-.001;
-            float endDist=full?1000.:min(theta,span-theta)*radius;
-            if(!full && theta>span){gl_FragColor=vec4(0.);return;}
+            float endDist=full?1000.:(theta<=span?min(theta,span-theta):-min(theta-span,TAU-theta))*radius;
+            if(!full && endDist < -halfW*.87){gl_FragColor=vec4(0.);return;}
             float q=len-radius;
             // Rounded rectangular chamber footprint; curved front is an analytic torus.
             float roundness=min(halfW*.48,span*radius*.20);
@@ -4095,6 +4095,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float glintPhase=angle*7.+uTime*.22*uMotion+.55*sin(angle*3.);
               float rayFan=pow(.5+.5*cos(glintPhase+dist*.8),18.);
               float illumination=(halo*.18+fade*(.25+1.55*lightFold)+halo*rayFan*.72)*(.08+.92*sector)*smoothstep(-.08,.18,q/max(halfW,1.));
+              illumination*=1.-smoothstep(.60,1.,dist);
               vec3 glowHue=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
               vec3 glow=mix(glowHue,vec3(.96,1.,1.),clamp(lightFold*.60+rayFan*.55,0.,.92));
               gl_FragColor=vec4(glow,clamp(illumination,0.,.65)*uFill);
@@ -4110,7 +4111,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 view=vec3(0.,0.,1.);
             vec3 reflected=reflect(-view,normal);
             vec3 refracted=refract(-view,normal,1./1.333);
-            float fresnel=.035+.965*pow(1.-clamp(dot(normal,view),0.,1.),5.);
+            float cosI=clamp(dot(normal,view),.001,1.);
+            float cosT=sqrt(max(0.,1.-(1.-cosI*cosI)/(1.46*1.46)));
+            float rs=(cosI-1.46*cosT)/(cosI+1.46*cosT);
+            float rp=(1.46*cosI-cosT)/(1.46*cosI+cosT);
+            float fresnel=.5*(rs*rs+rp*rp);
             float t=theta/max(span,.001);
             float wave=cpOcean3DWaveField(theta,angle,span,full);
             float surface=uFluid.x+wave;
@@ -4181,8 +4186,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec2 opticalShift=entryShift+ray.xy*thickness*.58/max(abs(ray.z),.38);
             float opticalU=clamp(u+dot(opticalShift,radial),-.98,.98);
             vec3 exitN=normalize(vec3(radial*opticalU,-sqrt(max(.002,1.-opticalU*opticalU))));
-            vec3 exitRay=refract(ray,-exitN,1.333);
-            float tir=1.-step(.001,dot(exitRay,exitRay));
+            vec3 rearGlassRay=refract(ray,-exitN,1.333/1.46);
+            float rearTIR=1.-step(.001,dot(rearGlassRay,rearGlassRay));
+            vec3 exitRay=refract(rearGlassRay,-exitN,1.46);
+            float tir=max(rearTIR,1.-step(.001,dot(exitRay,exitRay)));
             vec3 env=mix(environment(ray),environment(mix(exitRay,reflect(ray,exitN),tir)),.52);
             // Transmitted cool studio light with a saturated, luminous water body.
             // Color-preserving absorption, with a bright transmitted cyan/gold edge.
@@ -4263,7 +4270,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // The clear headspace is almost transparent, not a painted pale inner band.
             vec3 air=mix(vec3(.94,.98,1.),environment(glassRay),.09);
             vec3 col=mix(air,water,wet);
-            col=mix(col,environment(reflected),clamp(fresnel*.48,0.,1.));
+            // Dielectric reflectance with a narrow polished softbox reflection.
+            col=mix(col,environment(reflected),clamp(fresnel*.78,0.,1.));
+            float studioBand=exp(-pow(abs((dot(reflected,normalize(vec3(-.24,-.58,.78)))-.92)*12.),2.));
+            float studioGate=smoothstep(.05,.85,-radial.y);
+            col+=vec3(.94,.98,1.)*studioBand*studioGate*(.12+.48*fresnel);
             col+=vec3(.87,.97,1.)*(spec*.64+spec2*.48+cpOceanStudioLight(reflected)*.42);
             float rim=exp(-pow(abs((abs(u)-.975)*65.),2.));
             float glassWidth=max(1.8,halfW*.115);
@@ -4282,7 +4293,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=mix(brightTint,vec3(.95,1.,1.),.68)*(waveLip*.16+rearMeniscus*(.17+.34*crestSpark));
             col+=vec3(.72,.93,1.)*surfaceBand*.075;
             float glassSeam=exp(-pow(abs((sdf+glassWidth*.58)/.85),2.));
-            col=mix(col,mix(base,vec3(.84,.97,1.),.55),bevelBody*.25);
+            col=mix(col,mix(base,vec3(.84,.97,1.),.55),bevelBody*(.12+.14*wet));
             col=mix(col,vec3(.96,.99,1.),shellEdge*(.52+.48*bevelLight));
             col=mix(col,mix(base*.48,vec3(.10,.25,.42),.22),glassSeam*(.24+.30*fresnel));
             col=mix(col,mix(brightTint,vec3(1.),.68),shellInner*(.55+.40*bevelLight));
@@ -4315,7 +4326,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=mix(brightTint,vec3(.88,1.,1.),.74)*bubble*.52;
             float bubbleHighlight=exp(-dot(bubbleOffset+vec2(br*.36,br*.42),bubbleOffset+vec2(br*.36,br*.42))/max(br*br*.10,.00001))*step(.83,bh.y)*submerged;
             col+=vec3(.96,1.,1.)*bubbleHighlight*1.05;
-            float alpha=mix(.025,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.44+fresnel*.20+meniscus*.38+spec*.26+bubble*.17+shellEdge*.65+shellInner*.30+cpOceanStudioLight(reflected)*.35;
+            float alpha=mix(.018,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.44+fresnel*.20+meniscus*.38+spec*.26+bubble*.17+shellEdge*.65+shellInner*.30+cpOceanStudioLight(reflected)*.35;
             gl_FragColor=vec4(clamp(col,0.,1.),coverage*min(.99,alpha)*uFill);
           }
         `;
