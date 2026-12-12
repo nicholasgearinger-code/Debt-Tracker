@@ -3998,7 +3998,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const rows=Math.max(12,Math.min(112,Math.ceil(span*radius/2.5)));
       const sides=32;
       const corner=Math.min(half*.48,span*radius*.20);
-      const vertices=[],indices=[];
+      const vertices=[],indices=[],normals=[];
       for(let j=0;j<=rows;j++){
         const theta=span*j/rows,a=start+theta;
         const end=full?half:Math.min(theta,span-theta)*radius;
@@ -4009,6 +4009,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           const phase=k/sides*Math.PI*2;
           const r=radius+width*Math.cos(phase);
           vertices.push(r*Math.cos(a),r*Math.sin(a),half*.76*cap*Math.sin(phase));
+          // Elliptical cross-section normal; end caps tilt toward the sealed end.
+          const endTilt=full?0:Math.max(0,1-end/Math.max(corner,.001))*(j<rows*.5?-1:1);
+          const nr=Math.cos(phase)/Math.max(width/half,.05),nz=Math.sin(phase)/Math.max(.76*cap,.12);
+          const nx=nr*Math.cos(a)-endTilt*Math.sin(a),ny=nr*Math.sin(a)+endTilt*Math.cos(a);
+          const length=Math.hypot(nx,ny,nz)||1;normals.push(nx/length,ny/length,nz/length);
         }
       }
       for(let j=0;j<rows;j++)for(let k=0;k<sides;k++){
@@ -4017,10 +4022,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       }
       // End rows collapse to a line at zero depth, closing both ends.
       // Full circles duplicate their first ring at the seam.
-      return {vertices:new Float32Array(vertices),indices:new Uint16Array(indices)};
+      return {vertices:new Float32Array(vertices),normals:new Float32Array(normals),indices:new Uint16Array(indices)};
     }
     function cpOceanMeshDraw(gpu,arc,radius,half,start,span,extent,scale){
-      const {gl,program,position,meshPosition,meshScale,meshMode}=gpu;
+      const {gl,program,position,meshPosition,meshScale,meshMode,meshNormal,materialMode}=gpu;
       const key=[radius,half,start,span].map(v=>Math.round(v*1000)).join(':');
       if(!arc._cpChamberMesh||arc._cpChamberMesh.key!==key){
         arc._cpChamberMesh={key,...cpOceanChamberMesh(radius,half,start,span)};
@@ -4033,12 +4038,22 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.DYNAMIC_DRAW);
       gl.enableVertexAttribArray(meshPosition);
       gl.vertexAttribPointer(meshPosition,3,gl.FLOAT,false,0,0);
+      gl.bindBuffer(gl.ARRAY_BUFFER,gpu.meshNormals);
+      gl.bufferData(gl.ARRAY_BUFFER,mesh.normals,gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(meshNormal);gl.vertexAttribPointer(meshNormal,3,gl.FLOAT,false,0,0);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gpu.meshIndices);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.indices,gl.DYNAMIC_DRAW);
       gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
       gl.clearDepth(1);gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniform1f(materialMode,1);
       gl.drawElements(gl.TRIANGLES,mesh.indices.length,gl.UNSIGNED_SHORT,0);
-      gl.disable(gl.DEPTH_TEST);gl.disableVertexAttribArray(meshPosition);
+      // Composite a separate neutral dielectric shell over the liquid/air pass.
+      // The front hemisphere is selected by the fragment normal and depth test.
+      gl.uniform1f(materialMode,2);gl.depthMask(false);
+      gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawElements(gl.TRIANGLES,mesh.indices.length,gl.UNSIGNED_SHORT,0);
+      gl.disable(gl.BLEND);gl.depthMask(true);gl.uniform1f(materialMode,0);
+      gl.disable(gl.DEPTH_TEST);gl.disableVertexAttribArray(meshPosition);gl.disableVertexAttribArray(meshNormal);
       gl.uniform1f(meshMode,0);
     }
     function cpOcean3DCreate(){
@@ -4051,9 +4066,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const vertex=`
           attribute vec2 aPosition;
           attribute vec3 aMeshPosition;
+          attribute vec3 aMeshNormal;
+          varying mediump vec3 vMeshNormal;
           uniform vec2 uMeshScale;
           uniform float uMeshMode;
           void main(){
+            vMeshNormal=aMeshNormal;
             if(uMeshMode>.5){gl_Position=vec4(aMeshPosition.x*uMeshScale.x,-aMeshPosition.y*uMeshScale.x,-aMeshPosition.z*uMeshScale.y,1.);}
             else{gl_Position=vec4(aPosition,0.,1.);}
           }
@@ -4069,6 +4087,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           uniform vec3 uColor;
           uniform float uTime,uFill,uMotion;
           uniform float uProjectionPass;
+          uniform float uMaterialMode;
+          varying mediump vec3 vMeshNormal;
           uniform vec4 uReceiverBounds;
           uniform vec4 uWaves[4];
           uniform vec2 uFluid;
@@ -4209,6 +4229,21 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               return;
             }
             if(coverage<=0.){gl_FragColor=vec4(0.);return;}
+            if(uMaterialMode>1.5){
+              vec3 n=normalize(vMeshNormal);
+              if(n.z<=0.)discard;
+              float cosI=clamp(n.z,.001,1.);
+              float cosT=sqrt(max(0.,1.-(1.-cosI*cosI)/(1.46*1.46)));
+              float rs=(cosI-1.46*cosT)/(cosI+1.46*cosT),rp=(1.46*cosI-cosT)/(1.46*cosI+cosT);
+              float F=.5*(rs*rs+rp*rp);
+              vec3 reflected=reflect(vec3(0.,0.,-1.),n);
+              float panel=pow(max(0.,dot(reflected,normalize(vec3(-.35,-.56,.75)))),38.);
+              float strip=exp(-pow(abs((reflected.x-.48)*4.),2.)-pow(abs((reflected.y-.30)*14.),2.));
+              float edge=exp(-pow(abs((sdf+1.05)/1.0),2.));
+              vec3 reflection=mix(environment(reflected),vec3(.98,1.,1.),clamp(panel+strip*.7+edge*.45,0.,1.));
+              float opacity=clamp(F*.43+panel*.24+strip*.17+edge*.22,0.,.68);
+              gl_FragColor=vec4(clamp(reflection,0.,1.),opacity*coverage*uFill);return;
+            }
             float u=clamp(q/halfW,-.999,.999);
             float z=sqrt(max(.001,1.-u*u));
             vec2 radial=p/max(len,.001);
@@ -4388,7 +4423,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 air=mix(vec3(.94,.98,1.),environment(glassRay),.09);
             vec3 col=mix(air,water,wet);
             // Dielectric reflectance with a narrow polished softbox reflection.
-            col=mix(col,environment(reflected),clamp(fresnel*.78,0.,1.));
+            col=mix(col,environment(reflected),clamp(fresnel*(uMaterialMode>.5?.24:.78),0.,1.));
             float studioBand=exp(-pow(abs((dot(reflected,normalize(vec3(-.24,-.58,.78)))-.92)*12.),2.));
             float studioGate=smoothstep(.05,.85,-radial.y);
             col+=vec3(.94,.98,1.)*studioBand*studioGate*(.12+.48*fresnel);
@@ -4476,9 +4511,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         const meshPosition=gl.getAttribLocation(program,'aMeshPosition'),meshScale=gl.getUniformLocation(program,'uMeshScale'),meshMode=gl.getUniformLocation(program,'uMeshMode');
-        const meshBuffer=gl.createBuffer(),meshIndices=gl.createBuffer();
+        const meshBuffer=gl.createBuffer(),meshIndices=gl.createBuffer(),meshNormals=gl.createBuffer();
+        const meshNormal=gl.getAttribLocation(program,'aMeshNormal'),materialMode=gl.getUniformLocation(program,'uMaterialMode');
         canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();cpOcean3DDisabled=true;cpOcean3DGPU=null;});
-        cpOcean3DGPU={canvas,gl,program,buffer,position,loc,meshPosition,meshScale,meshMode,meshBuffer,meshIndices};
+        cpOcean3DGPU={canvas,gl,program,buffer,position,loc,meshPosition,meshScale,meshMode,meshBuffer,meshIndices,meshNormals,meshNormal,materialMode};
         return cpOcean3DGPU;
       }catch(e){cpOcean3DDisabled=true;console.warn('ClearPath: using Canvas water fallback',e);return null;}
     }
@@ -4565,17 +4601,17 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.uniform4fv(loc['uWaves[0]'],waveUniform);
         // Projection stays on the receiver quad; chamber pixels are now rasterized
         // from real indexed geometry. The analytic quad remains a runtime fallback.
-        if(!projection&&gl.getContextAttributes()?.depth&&gpu.meshPosition>=0&&gpu.meshBuffer&&gpu.meshIndices){
+        if(!projection&&gl.getContextAttributes()?.depth&&gpu.meshPosition>=0&&gpu.meshNormal>=0&&gpu.meshBuffer&&gpu.meshIndices&&gpu.meshNormals){
           try{
             cpOceanMeshDraw(gpu,arc,mid,t*.5,startAngle+gap,arcSpan,extent,scale);
           }catch(meshError){
-            gl.disable(gl.DEPTH_TEST);gl.disableVertexAttribArray(gpu.meshPosition);gl.uniform1f(gpu.meshMode,0);
+            gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(true);gl.disableVertexAttribArray(gpu.meshPosition);gl.disableVertexAttribArray(gpu.meshNormal);gl.uniform1f(gpu.meshMode,0);gl.uniform1f(gpu.materialMode,0);
             gl.clear(gl.COLOR_BUFFER_BIT);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
             gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
             gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
           }
         }else{
-          gl.uniform1f(gpu.meshMode,0);
+          gl.uniform1f(gpu.meshMode,0);gl.uniform1f(gpu.materialMode,0);
           gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
         }
         ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);
