@@ -4112,7 +4112,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       // Composite a separate neutral dielectric shell over the liquid/air pass.
       // The front hemisphere is selected by the fragment normal and depth test.
       gl.depthMask(false);
-      gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      gl.enable(gl.BLEND);gl.blendFuncSeparate(gpu._cpHDRActive?gl.ONE:gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       // The volume underlay already integrates through the front shell. Render the
       // free surface over it, clipping to the physical cavity in the fragment shader.
       // Keep the shell's depth buffer intact for its subsequent reflection pass.
@@ -4135,6 +4135,20 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     }
     // 14.5: optional half-float radiance target and two-scale separable bloom.
     // All intermediates retain alpha-weighted energy; output remains straight alpha.
+    const CP_OCEAN_DISPLAY_GLSL=`
+      vec3 cpLinear(vec3 c){
+        c=max(c,vec3(0.));
+        return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));
+      }
+      vec3 cpDisplay(vec3 c){
+        c=max(c,vec3(0.))*1.04;
+        float peak=max(c.r,max(c.g,c.b));
+        float knee=.68;
+        float mapped=peak<=knee?peak:knee+(1.-knee)*(1.-exp(-(peak-knee)/(1.-knee)));
+        c*=mapped/max(peak,.00001);
+        return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
+      }
+    `;
     function cpOceanHDRCreate(gl,shader){
       const half=gl.getExtension('OES_texture_half_float');
       if(!half||!gl.getExtension('EXT_color_buffer_half_float'))return null;
@@ -4146,9 +4160,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform sampler2D scene,smallBloom,wideBloom;
         uniform vec2 stepUV,sourceTexel;
         uniform float mode;
+        ${CP_OCEAN_DISPLAY_GLSL}
         vec3 extract(vec4 c){
-          float p=max(c.r,max(c.g,c.b));
-          return min(c.rgb,vec3(5.))*c.a*smoothstep(1.03,1.85,p);
+          // Scene storage is linear and premultiplied; never apply alpha twice.
+          vec3 straight=c.rgb/max(c.a,.0001);
+          float p=max(straight.r,max(straight.g,straight.b));
+          return c.rgb*smoothstep(.85,2.0,p)*.18;
         }
         void main(){
           if(mode<.5){
@@ -4165,13 +4182,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             gl_FragColor=vec4(c,1.);return;
           }
           vec4 src=texture2D(scene,uv);
-          vec3 b=texture2D(smallBloom,uv).rgb*.24+texture2D(wideBloom,uv).rgb*.13;
-          float bloomAlpha=clamp(max(b.r,max(b.g,b.b))*.72,0.,.46);
+          vec3 b=texture2D(smallBloom,uv).rgb*.62+texture2D(wideBloom,uv).rgb*.26;
+          float bloomAlpha=clamp(max(b.r,max(b.g,b.b))*.8,0.,.35);
           float a=src.a+(1.-src.a)*bloomAlpha;
-          // Tone map only the over-range component, leaving saturated base channels intact.
-          vec3 base=clamp(src.rgb,0.,1.);
-          vec3 premul=base*src.a+b;
-          vec3 color=clamp(premul/max(a,.0001),0.,1.);
+          vec3 color=cpDisplay((src.rgb+b)/max(a,.0001));
           float edge=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
           gl_FragColor=vec4(color,a*smoothstep(0.,.035,edge));
         }`;
@@ -4378,6 +4392,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform vec2 receiverRing;
         uniform vec2 arcRange;
         uniform float timePhase;
+        ${CP_OCEAN_DISPLAY_GLSL}
         void main(){
           // Normalized Gaussian reconstruction of the sampled irradiance field.
           // Wider support suppresses isolated photon speckles without adding light.
@@ -4398,9 +4413,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float mask=smoothstep(-h*.04,h*.10,outward)*(1.-smoothstep(h*.65,h*1.25,outward));
           float fade=smoothstep(0.,max(h*.48,8.),edge)*smoothstep(0.,.09,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
           float peak=max(irradiance.r,max(irradiance.g,irradiance.b));
-          vec3 light=irradiance/max(peak,.0001);
-          // Bright incident irradiance approaches the display white point.
-          light=mix(light,vec3(1.),smoothstep(.8,2.4,peak));
+          vec3 light=cpDisplay(irradiance/max(1.-exp(-peak),.0001));
           // Estimate translucent contact occlusion using the projected
           // chamber footprint and the two studio emitters' directions.
           // This is a local receiver approximation, not opaque AO.
@@ -4523,6 +4536,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           uniform float uTime,uFill,uMotion;
           uniform float uProjectionPass;
           uniform float uHDR;
+          ${CP_OCEAN_DISPLAY_GLSL}
+          vec4 cpMaterialOutput(vec3 c,float a){
+            a=clamp(a,0.,1.);
+            vec3 linear=cpLinear(clamp(c,0.,6.));
+            return vec4(uHDR>.5?linear*a:cpDisplay(linear),a);
+          }
           uniform float uMaterialMode;
           varying mediump vec3 vMeshNormal;
           varying mediump float vLiquidDepth;
@@ -4748,7 +4767,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float edge=exp(-pow(abs(abs(vLiquidDepth)-limit)*42.,2.));
               light=mix(light,vec3(.91,.99,1.),edge*.48);
               float opacity=inside*clamp(.045+.56*F+.12*edge,0.,.82);
-              gl_FragColor=vec4(clamp(light,0.,mix(1.,6.,uHDR)),opacity*uFill);return;
+              gl_FragColor=cpMaterialOutput(light,opacity*uFill);return;
             }
             if(uMaterialMode>1.5){
               vec3 n=normalize(vMeshNormal);
@@ -4768,7 +4787,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               // the studio environment rather than an emissive bevel.
               vec3 reflection=environment(reflected);
               float opacity=clamp(F,0.,1.);
-              gl_FragColor=vec4(clamp(reflection,0.,mix(1.,6.,uHDR)),opacity*coverage*uFill);return;
+              gl_FragColor=cpMaterialOutput(reflection,opacity*coverage*uFill);return;
             }
             float u=clamp(q/halfW,-.999,.999);
             float z=sqrt(max(.001,1.-u*u));
@@ -5044,8 +5063,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 mapped=clamp(col,0.,1.);
             float whiteMix=clamp((peak-1.)*.18,0.,.22)*clamp(peakEnergy+bubbleHighlight,0.,1.);
             mapped=mix(mapped,vec3(1.),whiteMix);
-            vec3 radiance=mix(mapped,clamp(col,0.,6.),uHDR);
-            gl_FragColor=vec4(radiance,coverage*min(.99,alpha)*uFill);
+            gl_FragColor=cpMaterialOutput(col,coverage*min(.99,alpha)*uFill);
           }
         `;
         function shader(type,source){
@@ -5133,7 +5151,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.uniform1f(loc.uTime,simTime);
         gl.uniform1f(loc.uFill,1);
         gl.uniform1f(loc.uProjectionPass,projection?1:0);
-        gl.uniform1f(loc.uHDR,useHDR?1:0);
+        gl.uniform1f(loc.uHDR,useHDR?1:0);gpu._cpHDRActive=useHDR;
         gl.uniform4f(loc.uReceiverBounds,-x*pixelScale,-y*pixelScale,(chart.width-x)*pixelScale,(chart.height-y)*pixelScale);
         gl.uniform1f(loc.uMotion,motion?1:0);
         gl.uniform2f(loc.uFluid,corrected,waveScale);
