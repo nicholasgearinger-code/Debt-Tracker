@@ -3580,6 +3580,12 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       }
       tick(start);
       cpWaterBubble(chart,selected);
+      if(!immediate){
+        const hit=chart._cpWaterPendingHit;chart._cpWaterPendingHit=null;
+        const impulseIndex=hit?.index??selected??chart._cpWaterPreviousSelection;
+        if(Number.isInteger(impulseIndex))cpWaterDisturb(chart,impulseIndex,hit?.angle);
+      }
+      chart._cpWaterPreviousSelection=selected;
       if(!immediate&&selected!==null)cpWaterPremiumStart(chart,selected);
       else if(selected===null){if(chart._cpWaterGlintFrame)cancelAnimationFrame(chart._cpWaterGlintFrame);chart._cpWaterGlintFrame=null;chart._cpWaterGlint=null;}
     }
@@ -3622,6 +3628,64 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       ctx.putImageData(image,0,0);if(cache.size>=24)cache.clear();
       const result={canvas,c,ro};cache.set(key,result);return result;
     }
+    // Dynamic Water 4A–C: bounded procedural waves, not a full fluid solver.
+    const cpWaterMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+    const cpWaterTau=Math.PI*2;
+    function cpWaterDisturb(chart,index,angle){
+      if(cpWaterMotion.matches||!chart.canvas)return;
+      const arc=chart.getDatasetMeta(0).data[index];
+      if(!arc||!(chart.data.datasets[0].data[index]>0))return;
+      const a=arc.getProps(['startAngle','endAngle'],true);
+      const span=a.endAngle-a.startAngle;
+      if(!(span>0))return;
+      let local=Number.isFinite(angle)?((angle-a.startAngle)%cpWaterTau+cpWaterTau)%cpWaterTau:span*.5;
+      if(local>span)local=span*.5;
+      const now=performance.now();
+      chart._cpWaterImpulses=(chart._cpWaterImpulses||[]).filter(w=>now-w.time<1900).slice(-3);
+      chart._cpWaterImpulses.push({index,local,time:now});
+      cpWaterDynamicWake(chart);
+    }
+    function cpWaterDynamicWake(chart){
+      if(chart._cpWaterDynamicFrame||cpWaterMotion.matches||!cpWaterVisible(chart))return;
+      function frame(now){
+        chart._cpWaterDynamicFrame=null;
+        if(cpWaterMotion.matches||!cpWaterVisible(chart))return;
+        // Limit background drawing to 30 fps; existing selection/entrance animations retain their own timing.
+        if(!chart._cpWaterLastDraw||now-chart._cpWaterLastDraw>=32){
+          chart._cpWaterLastDraw=now;chart._cpWaterClock=now;
+          chart._cpWaterImpulses=(chart._cpWaterImpulses||[]).filter(w=>now-w.time<1900);
+          if(!chart._cpFocusFrame&&!chart._cpWaterGlintFrame&&!(chart._cpWaterFill<1))chart.draw();
+        }
+        chart._cpWaterDynamicFrame=requestAnimationFrame(frame);
+      }
+      chart._cpWaterDynamicFrame=requestAnimationFrame(frame);
+    }
+    function cpWaterDynamicAttach(chart){
+      if(chart._cpWaterDynamicAttached||!chart.canvas)return;
+      chart._cpWaterDynamicAttached=true;
+      const wake=()=>{if(cpWaterMotion.matches||!cpWaterVisible(chart)){
+        if(chart._cpWaterDynamicFrame)cancelAnimationFrame(chart._cpWaterDynamicFrame);
+        chart._cpWaterDynamicFrame=null;chart._cpWaterClock=null;chart._cpWaterImpulses=[];
+        if(chart.canvas?.isConnected&&!document.hidden&&cpWaterMotion.matches)chart.draw();
+      }else cpWaterDynamicWake(chart);};
+      chart._cpWaterWake=wake;
+      if(typeof IntersectionObserver==='function'){
+        chart._cpWaterObserver=new IntersectionObserver(wake,{threshold:0});
+        chart._cpWaterObserver.observe(chart.canvas);
+      }else window.addEventListener('scroll',wake,{passive:true});
+      document.addEventListener('visibilitychange',wake);
+      if(cpWaterMotion.addEventListener)cpWaterMotion.addEventListener('change',wake);
+      else cpWaterMotion.addListener?.(wake);
+      window.addEventListener('resize',wake,{passive:true});
+      wake();
+    }
+    function cpWaterDynamicDetach(chart){
+      if(chart._cpWaterDynamicFrame)cancelAnimationFrame(chart._cpWaterDynamicFrame);
+      chart._cpWaterObserver?.disconnect();
+      const wake=chart._cpWaterWake;
+      if(wake){window.removeEventListener('scroll',wake);window.removeEventListener('resize',wake);document.removeEventListener('visibilitychange',wake);
+        if(cpWaterMotion.removeEventListener)cpWaterMotion.removeEventListener('change',wake);else cpWaterMotion.removeListener?.(wake);}
+    }
     function cpPureWaterArc(chart,arc,index,ctx){
       const {x,y,innerRadius:ri,outerRadius:ro,startAngle,endAngle}=arc;
       const span=endAngle-startAngle,t=ro-ri,mid=(ri+ro)/2;
@@ -3634,21 +3698,46 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       const a=startAngle+gap,b=endAngle-gap;
       const corner=full?0:Math.min(t*.28,(b-a)*Math.max(ri,1)*.20);
       const ao=corner/Math.max(ro,1),ai=corner/Math.max(ri,1);
-      const P=(r,v)=>[x+r*Math.cos(v),y+r*Math.sin(v)];
+      const moving=!cpWaterMotion.matches&&Number.isFinite(chart._cpWaterClock);
+      const now=chart._cpWaterClock||0,seconds=now*.001;
+      const amplitude=Math.min(2.8,t*.085);
+      const impulses=moving?(chart._cpWaterImpulses||[]).filter(w=>w.index===index):[];
+      function water(v,cross){
+        if(!moving)return 0;
+        const local=v-a,edge=full?1:Math.min(1,Math.max(0,Math.min(local,b-v)/.13));
+        const idle=amplitude*(.56*Math.sin(v*13-seconds*2.1+cross*.8)+.30*Math.sin(v*23+seconds*2.8-cross*1.3)+.22*Math.sin(v*7-seconds*1.2+cross*2));
+        let impact=0;
+        for(const w of impulses){
+          const age=Math.max(0,(now-w.time)*.001),delta=Math.abs(v-startAngle-w.local);
+          const d=full?Math.min(delta,Math.abs(cpWaterTau-delta)):delta;
+          const envelope=Math.exp(-Math.pow((d-age*2.35)*3.7,2))*Math.exp(-age*1.9);
+          impact+=Math.min(5,t*.15)*Math.sin(d*23-age*20+cross*.65)*envelope;
+        }
+        return edge*Math.max(-t*.18,Math.min(t*.18,idle+impact));
+      }
+      const P=(r,v)=>{const cross=(r-mid)/Math.max(t*.5,1),rr=r+water(v,cross);return [x+rr*Math.cos(v),y+rr*Math.sin(v)];};
+      function waveArc(r,from,to,move=false){
+        if(!moving){if(move)ctx.moveTo(...P(r,from));ctx.arc(x,y,r,from,to,to<from);return;}
+        const steps=Math.max(2,Math.min(150,Math.ceil(Math.abs(to-from)*27)));
+        if(move)ctx.moveTo(...P(r,from));
+        for(let j=0;j<=steps;j++)ctx.lineTo(...P(r,from+(to-from)*j/steps));
+      }
       ctx.save();
       const bulge=chart._cpWaterBulge?.[index]||0;
       if(bulge>0){const scale=1+Math.min(5,t*.20)*bulge/Math.max(ro,1);ctx.translate(x,y);ctx.scale(scale,scale);ctx.translate(-x,-y);}
       ctx.beginPath();
-      if(full){ctx.arc(x,y,ro,a,b);ctx.arc(x,y,ri,b,a,true);}
+      if(full){waveArc(ro,a,b,true);waveArc(ri,b,a);}
       else{
-        ctx.moveTo(...P(ro,a+ao));ctx.arc(x,y,ro,a+ao,b-ao);
+        ctx.moveTo(...P(ro,a+ao));waveArc(ro,a+ao,b-ao);
         ctx.quadraticCurveTo(...P(ro,b),...P(ro-corner,b));
         ctx.lineTo(...P(ri+corner,b));ctx.quadraticCurveTo(...P(ri,b),...P(ri,b-ai));
-        ctx.arc(x,y,ri,b-ai,a+ai,true);
+        waveArc(ri,b-ai,a+ai);
         ctx.quadraticCurveTo(...P(ri,a),...P(ri+corner,a));
         ctx.lineTo(...P(ro-corner,a));ctx.quadraticCurveTo(...P(ro,a),...P(ro,a+ao));
       }
       ctx.closePath();ctx.clip();
+      // A translucent base fills the displaced edges outside the original cached texture.
+      if(moving){ctx.fillStyle=hexToRGBA(color,.13);ctx.fillRect(x-ro-12,y-ro-12,(ro+12)*2,(ro+12)*2);}
       const texture=cpPureWaterTexture(chart,arc,color);
       if(texture){
         const scale=ro/texture.ro,extent=texture.canvas.width*scale;
@@ -3660,6 +3749,24 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       }
       // Narrow tinted contour preserves segment recognition against white panels.
       ctx.strokeStyle=hexToRGBA(color,.70);ctx.lineWidth=1.3;ctx.stroke();
+      if(moving){
+        // Interfering wave fronts bend the internal caustic streaks. Clipping preserves each sector.
+        const steps=Math.max(3,Math.min(120,Math.ceil((b-a)*23)));
+        for(let band=0;band<5;band++){
+          ctx.beginPath();
+          for(let j=0;j<=steps;j++){
+            const v=a+(b-a)*j/steps;
+            const base=ri+t*(.17+band*.165);
+            const interference=t*.065*(Math.sin(v*19-seconds*2.7+band*.87)+.65*Math.sin(v*31+seconds*1.8+band*1.7));
+            const rr=base+interference+water(v,(base-mid)/Math.max(t*.5,1))*.85;
+            const px=x+rr*Math.cos(v),py=y+rr*Math.sin(v);
+            if(j===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+          }
+          ctx.lineCap='round';ctx.lineJoin='round';
+          ctx.strokeStyle=band%2===0?'rgba(255,255,255,.66)':hexToRGBA(color,.21);
+          ctx.lineWidth=band%2===0?Math.max(.7,t*.048):Math.max(.6,t*.028);ctx.stroke();
+        }
+      }
       const ripple=chart._cpWaterRipple;
       if(ripple?.index===index&&ripple.amplitude>0){
         const angle=a+(b-a)*ripple.position,spread=Math.min((b-a)*.24,.22),lo=Math.max(a,angle-spread),hi=Math.min(b,angle+spread);
@@ -3767,7 +3874,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
           }
         });
       },
-      beforeDestroy(chart){if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);if(chart._cpWaterGlintFrame)cancelAnimationFrame(chart._cpWaterGlintFrame);chart._cpWaterBubble?.remove();chart._cpPayoffLens?.remove();},
+      beforeDestroy(chart){cpWaterDynamicDetach(chart);if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);if(chart._cpWaterGlintFrame)cancelAnimationFrame(chart._cpWaterGlintFrame);chart._cpWaterBubble?.remove();chart._cpPayoffLens?.remove();},
       afterEvent(chart,args){if(chart.canvas?.id==='cpPayoffChart'&&args.event.type==='mouseout')chart._cpPayoffLens?.classList.remove('is-visible');},
       beforeDatasetsDraw(chart){
         if(!['debtChart','budgetChart'].includes(chart.canvas?.id))return;
@@ -4078,6 +4185,8 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
                 onClick: (event, elements) => {
                     if (elements.length > 0) {
                         const clickedIndex = elements[0].index;
+                        const hitArc=elements[0].element;
+                        debtChart._cpWaterPendingHit={index:clickedIndex,angle:Number.isFinite(event.x)&&Number.isFinite(event.y)?Math.atan2(event.y-hitArc.y,event.x-hitArc.x):undefined};
                         debtSelectedIndex = (debtSelectedIndex === clickedIndex) ? null : clickedIndex;
                     } else {
                         debtSelectedIndex = null;
@@ -4092,6 +4201,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
             updateDebtChartFocus();
         }, dataValues);
         updateDebtChartFocus();
+        cpWaterDynamicAttach(debtChart);
     }
 
     function updateDebtChartFocus() {
@@ -4178,6 +4288,8 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
                 onClick: (event, elements) => {
                     if (elements.length > 0) {
                         const clickedIndex = elements[0].index;
+                        const hitArc=elements[0].element;
+                        budgetChart._cpWaterPendingHit={index:clickedIndex,angle:Number.isFinite(event.x)&&Number.isFinite(event.y)?Math.atan2(event.y-hitArc.y,event.x-hitArc.x):undefined};
                         budgetSelectedIndex = (budgetSelectedIndex === clickedIndex) ? null : clickedIndex;
                     } else {
                         budgetSelectedIndex = null;
@@ -4192,6 +4304,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
             updateBudgetChartFocus();
         }, dataValues);
         updateBudgetChartFocus();
+        cpWaterDynamicAttach(budgetChart);
     }
 
     function updateBudgetChartFocus() {
