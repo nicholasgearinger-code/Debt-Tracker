@@ -4237,7 +4237,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform vec2 tile,clock;
         uniform float level;
         uniform vec3 source;
-        varying mediump float energy;
+        uniform vec3 dye;
+        varying mediump vec3 energy;
+        float fresnelT(vec3 I,vec3 N,float eta){
+          float c=clamp(-dot(I,N),0.,1.);float s2=eta*eta*(1.-c*c);
+          if(s2>=1.)return 0.;float t=sqrt(1.-s2);
+          float rs=(eta*c-t)/max(eta*c+t,.0001),rp=(c-eta*t)/max(c+eta*t,.0001);
+          return 1.-.5*(rs*rs+rp*rp);
+        }
         void main(){
           float radius=shape.x,h=shape.y;
           float a=shape.z+shape.w*sampleUV.x;
@@ -4248,6 +4255,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 n=normalize(vec3(radial*u,z/.76));
           // Directional illumination from upper left with a small animated water slope.
           vec3 incident=normalize(vec3(source.xy,-1.));
+          float aperture=.035*sin(sampleUV.x*173.+sampleUV.y*89.);
+          incident=normalize(incident+vec3(aperture,.6*aperture,0.));
           float incidence=max(0.,-dot(incident,n));
           vec3 g=refract(incident,n,1./1.46);
           vec3 w=refract(g,n,1.46/1.333);
@@ -4266,9 +4275,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float t=(receiverZ-exitP.z)/min(outRay.z,-.12);
           vec2 hit=exitP.xy+outRay.xy*t;
           float wet=smoothstep(-h*.12,h*.15,origin.y-level);
-          float F=.04+.96*pow(1.-incidence,5.);
-          energy=source.z*incidence*(1.-F)*mix(.22,1.,wet);
-          if(travel<=0.||t<0.||outRay.z>-.12||dot(rear,rear)<.01||dot(outRay,outRay)<.01)energy=0.;
+          float throughput=fresnelT(incident,n,1./1.46)*fresnelT(g,n,1.46/1.333)*fresnelT(w,-waterN,1.333/1.46)*fresnelT(rear,-backN,1.46);
+          vec3 pigment=dye/max(max(dye.r,dye.g),max(dye.b,.01));
+          vec3 sigma=-log(clamp(pigment,vec3(.035),vec3(.98)))*.72;
+          vec3 transmission=exp(-sigma*max(travel,0.)*wet);
+          energy=source.z*incidence*throughput*transmission;
+          if(travel<=0.||t<0.||outRay.z>-.12||dot(rear,rear)<.01||dot(outRay,outRay)<.01)energy=vec3(0.);
           float edge=min(tile.x-abs(hit.x),tile.x-abs(hit.y));
           float outward=length(hit)-(radius+h);
           // Reject center-directed and distant rays before accumulation.
@@ -4276,18 +4288,18 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           energy*=smoothstep(-.22,.62,hit.y/max(length(hit),1.));
           energy*=smoothstep(0.,h*.55,edge);
           // Keep only valid finite receiver hits; glass will occlude the covered ones.
-          if(energy<=0.)hit=vec2(tile.x*3.);
+          if(max(energy.r,max(energy.g,energy.b))<=0.)hit=vec2(tile.x*3.);
           gl_Position=vec4(hit.x/tile.x,-hit.y/tile.x,0.,1.);
           gl_PointSize=clamp(tile.y,2.,8.);
         }`;
       const fsSrc=`
         precision mediump float;
-        varying mediump float energy;
+        varying mediump vec3 energy;
         void main(){
           vec2 p=gl_PointCoord*2.-1.;
           float d=dot(p,p);
-          float e=exp(-d*4.5)*(1.-smoothstep(.65,1.,d))*energy*.075;
-          gl_FragColor=vec4(e,e,e,e);
+          vec3 e=exp(-d*4.5)*(1.-smoothstep(.65,1.,d))*energy*.095;
+          gl_FragColor=vec4(e,0.);
         }`;
       const quadVS='attribute vec2 aPosition;varying mediump vec2 uv;void main(){uv=aPosition*.5+.5;gl_Position=vec4(aPosition,0.,1.);}';
       const quadFS=`
@@ -4302,46 +4314,25 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform vec2 arcRange;
         uniform float timePhase;
         void main(){
-          float core=texture2D(rays,uv).r;
-          float soft=0.;
+          vec3 core=texture2D(rays,uv).rgb;
+          vec3 soft=vec3(0.);
           for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-            soft+=texture2D(rays,uv+vec2(float(i),float(j))*texel*2.).r;
+            soft+=texture2D(rays,uv+vec2(float(i),float(j))*texel*2.).rgb;
           }
           soft/=9.;
-          // Reject broad uniform illumination, keeping local concentrations.
-          float detail=max(0.,core-soft*.94);
-          float e=detail*1.6+core*.26+soft*.12;
-          vec3 hue=color/max(max(color.r,color.g),max(color.b,.01));
-          hue=clamp(hue*1.6+vec3(.10,.30,.28),0.,1.);
-          vec3 light=mix(hue,vec3(.98,1.,1.),smoothstep(.16,.65,core));
+          // Resolve only accumulated transmitted radiance, with a small optical PSF.
+          vec3 irradiance=(core*.85+soft*.15)*2.6;
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
           float outward=length(p)-receiverRing.x;
           float mask=smoothstep(-h*.04,h*.10,outward)*(1.-smoothstep(h*.65,h*1.25,outward));
-          // Sparse reference-style optical accents, tied to the same lens
-          // positions as the chamber glints. Ray density remains the underlay.
-          float count=clamp(ceil(arcRange.y*(receiverRing.x-h)/max(h*2.6,1.)),1.,3.);
-          float focus=0.,raysLight=0.;
-          for(int j=0;j<3;j++){
-            float k=float(j);if(k>=count)continue;
-            float angle=arcRange.x+arcRange.y*(k+.5+.09*sin(timePhase*.37+k*2.1))/count;
-            vec2 axis=vec2(cos(angle),sin(angle));
-            vec2 tangent=vec2(-axis.y,axis.x);
-            vec2 d=(p-axis*(receiverRing.x+h*.38))/max(h,1.);
-            float x=dot(d,axis),y=dot(d,tangent);
-            float weight=smoothstep(-.32,.70,axis.y)*(.72+.28*cos(k*2.1+timePhase*.36));
-            float coreLight=exp(-x*x*100.-y*y*140.);
-            float l1=y-(.48+.13*sin(k*2.))*x;
-            float l2=y+(1.12+.20*cos(k*2.))*x;
-            float streak=(exp(-l1*l1*230.)+exp(-l2*l2*180.))*exp(-abs(x)*3.8);
-            focus+=weight*coreLight;
-            raysLight+=weight*(streak*.40+exp(-x*x*9.-y*y*16.)*.12);
-          }
-          e=e*.65+focus*1.4+raysLight*.65;
-          light=mix(light,vec3(.99,1.,1.),clamp(focus*1.35+raysLight*.46,0.,1.));
           float fade=smoothstep(0.,max(h*.48,8.),edge)*smoothstep(0.,.09,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
-          gl_FragColor=vec4(light,min(.84,1.-exp(-e*1.6))*fade*mask);
+          float peak=max(irradiance.r,max(irradiance.g,irradiance.b));
+          vec3 light=irradiance/max(peak,.0001);
+          // Bright incident irradiance approaches the display white point.
+          light=mix(light,vec3(1.),smoothstep(.8,2.4,peak));
+          gl_FragColor=vec4(light,(1.-exp(-peak))*fade*mask);
         }`;
       function link(v,f){
         const vs=shader(gl.VERTEX_SHADER,v),fs=shader(gl.FRAGMENT_SHADER,f),p=gl.createProgram();
@@ -4353,7 +4344,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const trace=link(vsSrc,fsSrc),resolve=link(quadVS,quadFS);
         const locations=(p,names)=>Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(p,n)]));
         const samples=gl.createBuffer(),tex=gl.createTexture(),fb=gl.createFramebuffer();
-        return {trace,resolve,samples,tex,fb,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','source']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase'])};
+        return {trace,resolve,samples,tex,fb,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','source','dye']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase'])};
       }catch(e){return null;}
     }
     function cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,start,span,time,motion,level){
@@ -4381,10 +4372,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.bindTexture(gl.TEXTURE_2D,null);gl.disable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.disableVertexAttribArray(gpu.position);gl.disableVertexAttribArray(gpu.meshPosition);gl.disableVertexAttribArray(gpu.meshNormal);
         gl.useProgram(c.trace);gl.bindBuffer(gl.ARRAY_BUFFER,c.samples);gl.enableVertexAttribArray(c.tracePos);gl.vertexAttribPointer(c.tracePos,2,gl.FLOAT,false,0,0);
-        gl.uniform4f(c.t.shape,radius,h,start,span);gl.uniform2f(c.t.tile,extent,5.5);gl.uniform2f(c.t.clock,time,motion?1:0);gl.uniform1f(c.t.level,level*scale);
+        gl.uniform4f(c.t.shape,radius,h,start,span);gl.uniform2f(c.t.tile,extent,5.5);gl.uniform2f(c.t.clock,time,motion?1:0);gl.uniform1f(c.t.level,level*scale);gl.uniform3f(c.t.dye,...rgb);
         gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
         // Three asymmetric studio sources spread light onto the visible receiver.
-        for(const light of [[.28,.58,.70],[-.42,.66,.40],[.72,.22,.25]]){
+        for(const light of [[.38/.69,.63/.69,.85],[-.68/.66,-.32/.66,.55]]){
           gl.uniform3f(c.t.source,...light);gl.drawArrays(gl.POINTS,0,c.count);
         }
         gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);
@@ -4672,8 +4663,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float linkedGlint=cpLensGlint(angle,start,span,radius,halfW,uTime*uMotion);
               float lip=exp(-pow(abs((sdf+1.7)/1.15),2.));
               vec3 reflection=environment(reflected)*(1.-panel*.24)+vec3(.97,1.,1.)*(panel*.72+strip*.27+edge*.25);
-              reflection+=vec3(.88,.98,1.)*linkedGlint*lip*2.2;
-              float opacity=clamp(F*.46+panel*.32+strip*.12+edge*.30+linkedGlint*lip*.48,0.,.86);
+              reflection+=environment(reflected)*F*lip*.55;
+              float opacity=clamp(F*.62+panel*.32+strip*.12+edge*.25,0.,.86);
               gl_FragColor=vec4(clamp(reflection,0.,mix(1.,6.,uHDR)),opacity*coverage*uFill);return;
             }
             float u=clamp(q/halfW,-.999,.999);
@@ -4900,7 +4891,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // High-energy highlights are tracked independently from the base color.
             float linkedGlint=cpLensGlint(angle,start,span,radius,halfW,clock);
             float glintEnergy=glintGate*(shellInner*.65+foldLight*.72)+glintCore*(shellInner*.90+foldLight*1.12);
-            glintEnergy+=linkedGlint*(shellEdge*1.7+shellInner*1.15+foldLight*.75);
+            glintEnergy+=cpOceanStudioLight(reflected)*(shellEdge*.65+shellInner*.45);
             float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*1.18+meniscus*crestSpark*1.02;
             float peakEnergy=max(0.,glintEnergy+crestEnergy);
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
