@@ -4409,7 +4409,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float boundary=(1.-smoothstep(.55,1.,dist))*smoothstep(-halfW*.22,-halfW*.04,sdf);
               float radialFade=smoothstep(.78,1.,q/max(halfW,1.));
               float canvasEdge=min(min(p.x-uReceiverBounds.x,uReceiverBounds.z-p.x),min(p.y-uReceiverBounds.y,uReceiverBounds.w-p.y));
-              float canvasFade=smoothstep(0.,max(halfW*.56,2.),canvasEdge);
+              float canvasFade=smoothstep(0.,max(halfW*.30,2.),canvasEdge);
               float lightSum=0.,hotSum=0.,bloomSum=0.;
               float count=clamp(ceil(span*radius/max(halfW*2.6,1.)),1.,3.);
               for(int j=0;j<3;j++){
@@ -4425,17 +4425,20 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 float fan=exp(-y*y/max(spread*spread,.015))*exp(-max(x,0.)*3.4);
                 // Curved converging branches, focused a short distance beyond
                 // the chamber edge, then diverging naturally on the receiver.
-                float focusX=.29+.055*sin(k*2.1+clock*.41);
+                float focusX=.24+.045*sin(k*2.1+clock*.41);
                 float dx=x-focusX;
                 float bend=.70+.18*sin(k*2.7+clock*.31);
                 float branchA=y-bend*dx-.24*dx*dx;
                 float branchB=y+.86*dx-.18*dx*dx;
                 float rayWidth=.036+.025*abs(dx);
                 float rays=(exp(-branchA*branchA/(rayWidth*rayWidth))+exp(-branchB*branchB/(rayWidth*rayWidth)))*exp(-dx*dx*4.4);
-                float core=exp(-dx*dx*95.-y*y*160.);
+                float core=exp(-dx*dx*170.-y*y*240.);
+                float starA=exp(-pow(abs((y-.43*dx)*35.),2.))*exp(-abs(dx)*3.1);
+                float starB=exp(-pow(abs((y+1.65*dx)*28.),2.))*exp(-abs(dx)*4.2);
+                float star=starA+starB;
                 float connector=exp(-y*y*46.)*exp(-x*x*9.);
-                lightSum+=power*(fan*.20+rays*.56+core*.95+connector*.27);
-                hotSum+=power*(core*1.5+.68*rays);
+                lightSum+=power*(fan*.14+rays*.55+core*1.55+connector*.19+star*.48);
+                hotSum+=power*(core*2.1+.65*rays+star*.75);
                 // Analytic convolution of the bright contact source with a broad
                 // and narrow Gaussian; only the lens foci contribute to bloom.
                 float softBloom=exp(-x*x*9.-y*y*14.);
@@ -4443,12 +4446,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 bloomSum+=power*(.045*softBloom+.10*nearBloom);
               }
               float contact=exp(-dist*dist*12.)*(.06+.36*receiver);
-              float energy=(contact*.12+lightSum*1.25+bloomSum*.55)*boundary*radialFade*canvasFade;
+              float energy=(contact*.18+lightSum*1.40+bloomSum*.42)*boundary*radialFade*canvasFade;
               vec3 hue=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
               float minHue=min(hue.r,min(hue.g,hue.b));
               hue=clamp((hue-minHue*.55)/max(1.-minHue*.55,.1),0.,1.);
               // A luminous cyan/gold wash with a white core, not dark colored blobs.
-              vec3 luminousHue=clamp(hue*1.45+vec3(.12,.24,.24),0.,1.);
+              vec3 luminousHue=clamp(hue*1.65+vec3(.10,.34,.32),0.,1.);
               vec3 glow=mix(luminousHue,vec3(.99,1.,1.),clamp(hotSum*1.8,0.,.98));
               // Exposure response preserves falloff instead of clipping the hot core.
               float projectedAlpha=1.-exp(-energy*2.8);
@@ -4618,9 +4621,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float lowerLight=exp(-pow(abs((opticalU-.38)*2.4),2.))*(.12+.88*max(0.,radial.y));
             float lightPath=thickness/max(abs(ray.z),.58);
             vec3 beamTrans=exp(-absorption*lightPath*.62);
-            vec3 water=mix(dyeLight*1.04,base*.30,opticalDepth);
+            vec3 water=mix(dyeLight*1.08,base*.27,opticalDepth);
             water+=beamTrans*(.10+.29*upperLight+.36*lowerLight);
-            water+=env*beamTrans*(.10+.18*lowerLight+.13*upperLight);
+            water+=env*beamTrans*(.10+.26*lowerLight+.20*upperLight);
             water+=mix(base,vec3(.82,.98,1.),.22)*(upperLight*.26+lowerLight*.34);
             // A broad directional shadow provides depth without muddying the hue.
             float coreShade=exp(-opticalU*opticalU*3.5)*smoothstep(.45,1.6,thickness);
@@ -4701,7 +4704,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=vec3(.94,.98,1.)*studioBand*studioGate*(.12+.48*fresnel);
             col+=vec3(.87,.97,1.)*(spec*.64+spec2*.48+cpOceanStudioLight(reflected)*.42);
             float rim=exp(-pow(abs((abs(u)-.975)*65.),2.));
-            float glassWidth=max(1.8,halfW*.115);
+            float glassWidth=max(2.1,halfW*.145);
             float shellEdge=exp(-pow(abs((sdf+.48)/.90),2.));
             float shellInner=exp(-pow(abs((sdf+glassWidth)/.85),2.));
             float bevelBody=exp(-pow(abs((sdf+glassWidth*.50)/max(glassWidth*.47,1.)),2.));
@@ -4718,16 +4721,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=vec3(.72,.93,1.)*surfaceBand*.075;
             float glassSeam=exp(-pow(abs((sdf+glassWidth*.58)/.85),2.));
             col=mix(col,mix(base,vec3(.84,.97,1.),.55),bevelBody*(.12+.14*wet));
-            col=mix(col,vec3(.96,.99,1.),shellEdge*(.52+.48*bevelLight));
-            col=mix(col,mix(base*.48,vec3(.10,.25,.42),.22),glassSeam*(.24+.30*fresnel));
-            col=mix(col,mix(brightTint,vec3(1.),.68),shellInner*(.55+.40*bevelLight));
+            col=mix(col,vec3(.96,.99,1.),shellEdge*(.70+.30*bevelLight));
+            col=mix(col,mix(base*.40,vec3(.08,.20,.36),.22),glassSeam*(.34+.34*fresnel));
+            col=mix(col,mix(brightTint,vec3(1.),.78),shellInner*(.70+.30*bevelLight));
             float glintGate=pow(.5+.5*sin(angle*5.3+clock*.28),22.);
             float glintCore=pow(.5+.5*sin(angle*5.3+clock*.28),70.);
             // High-energy highlights are tracked independently from the base color.
             float linkedGlint=cpLensGlint(angle,start,span,radius,halfW,clock);
             float glintEnergy=glintGate*(shellInner*.65+foldLight*.72)+glintCore*(shellInner*.90+foldLight*1.12);
-            glintEnergy+=linkedGlint*(shellEdge*1.15+shellInner*.85+foldLight*.42);
-            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*.85+meniscus*crestSpark*.55;
+            glintEnergy+=linkedGlint*(shellEdge*1.7+shellInner*1.15+foldLight*.75);
+            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*1.10+meniscus*crestSpark*.85;
             float peakEnergy=max(0.,glintEnergy+crestEnergy);
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
             float broadBevel=exp(-pow(abs((sdf+glassWidth)/max(1.4,halfW*.065)),2.));
@@ -4741,7 +4744,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec2 bp=(fluidUV+opticalShift*.32)*1.15+drift;
             vec2 bc=floor(bp),bf=fract(bp);
             vec2 bh=fract(sin(vec2(dot(bc,vec2(91.7,241.3)),dot(bc,vec2(191.3,117.1))))*1358.37);
-            float br=.065+.085*bh.x;
+            float br=.085+.10*bh.x;
             vec2 bubbleOffset=bf-(.20+.60*bh);
             float bd=length(bubbleOffset);
             float submerged=smoothstep(.035,.14,frontPlane)*cavity;
