@@ -4064,6 +4064,17 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
           // Free surface in normalized chamber coordinates: height over x and depth.
           // Its bounded depth slope keeps the ray intersection single-valued.
+          // Bounded focusing field: concentrated ridges modulated by liquid optics.
+          float cpOceanSurfaceCaustic(vec2 p,vec2 flow,float focus,float curvature){
+            vec2 q=p*2.15+flow*1.25;
+            float ridgeA=sin(q.x*2.7+q.y*1.8+.6*sin(q.y*1.5));
+            float ridgeB=.62*sin(q.y*4.1-q.x*1.05);
+            float ridge=ridgeA+ridgeB;
+            float fold=exp(-ridge*ridge*30.);
+            float streak=pow(.5+.5*cos(q.x*4.2-q.y*1.35+.7*sin(q.x*1.1)),8.);
+            float fan=pow(.5+.5*cos(atan(q.y,q.x+.00001)*3.5+length(q)*.8),4.);
+            return min(1.6,fold*(.42+.58*streak)*(.55+.45*fan)*clamp(focus,.65,2.8)*clamp(curvature,.65,2.5));
+          }
           float cpSurfaceDepth(float d,float tilt,float bend,float phase,float amp){
             return tilt*d+bend*d*d+amp*(sin(phase+1.9*d)-sin(phase));
           }
@@ -4094,11 +4105,23 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float halo=exp(-dist*dist*5.)*smoothstep(0.,.09,dist)*(1.-smoothstep(.65,1.,dist));
               float glintPhase=angle*7.+uTime*.22*uMotion+.55*sin(angle*3.);
               float rayFan=pow(.5+.5*cos(glintPhase+dist*.8),18.);
-              float illumination=(halo*.18+fade*(.25+1.55*lightFold)+halo*rayFan*.72)*(.08+.92*sector)*smoothstep(-.08,.18,q/max(halfW,1.));
+              // Project a matching moving depth-wave field onto the card.
+              float floorClock=uTime*uMotion;
+              float floorPhase=floorUV.x*2.8-floorClock*1.36+.35*sin(floorUV.x*2.35-floorClock*1.75);
+              float floorCurvature=.11-.13357*uMotion*sin(floorPhase+1.9*.5);
+              float floorFocus=clamp(1./max(.38,1.-floorCurvature*2.3),.65,2.4);
+              vec2 floorFlow=vec2(.14*cos(floorPhase),.10*sin(floorPhase))*uMotion;
+              vec2 proj=floorUV*1.2+vec2(.18,-.28);
+              float causticA=cpOceanSurfaceCaustic(proj,floorFlow,floorFocus,floorFocus);
+              float causticB=lightFold;
+              float streak=pow(.5+.5*cos(angle*8.-length(floorUV)*2.5+floorClock*.22),16.);
+              float chamberFade=smoothstep(-.06,.14,q/max(halfW,1.));
+              float lowerBias=smoothstep(-.18,.95,p.y/max(len,1.));
+              float illumination=(fade*(.08+1.35*causticA)+fade*(.06+.82*causticB)*streak+halo*.16*rayFan)*chamberFade*(.12+.88*lowerBias);
               illumination*=1.-smoothstep(.60,1.,dist);
               vec3 glowHue=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
-              vec3 glow=mix(glowHue,vec3(.96,1.,1.),clamp(lightFold*.60+rayFan*.55,0.,.92));
-              gl_FragColor=vec4(glow,clamp(illumination,0.,.65)*uFill);
+              vec3 glow=mix(glowHue,vec3(.96,1.,1.),clamp(causticA*.55+causticB*.35+streak*.25,0.,.95));
+              gl_FragColor=vec4(glow,clamp(illumination,0.,.72)*uFill);
               return;
             }
             float u=clamp(q/halfW,-.999,.999);
@@ -4244,7 +4267,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float secondFold=cpOceanCausticField(field*.63+vec2(.9,-1.2)+ray.xy*.35);
             float opticalFocus=caustic*.72+secondFold*.28;
             float localFold=opticalFocus*(.12+.88*focus)*pow(z,.4);
-            water+=mix(brightTint,vec3(1.),.44)*localFold*.26;
+            water+=mix(brightTint,vec3(1.),.44)*localFold*.20;
+            float causticFocus=clamp(curvatureFocus*(.58+.42*surfaceGlint),.75,3.);
+            vec2 surfaceCausticUV=(p/max(halfW,1.)+opticalShift*.82+surfaceNormal.xy*.10)*2.;
+            float surfaceCaustic=cpOceanSurfaceCaustic(surfaceCausticUV,ray.xy+surfaceNormal.xy*.35,causticFocus,curvatureFocus);
+            float lowerSheet=exp(-pow(abs(opticalU-.34)*2.4,2.))*smoothstep(.08,.82,radial.y)*wet;
+            float sideSheet=exp(-pow(abs(opticalU+.18)*2.8,2.))*smoothstep(0.,.72,abs(radial.x))*wet;
+            water+=mix(brightTint,vec3(1.),.78)*surfaceCaustic*(.12+.54*lowerSheet+.18*sideSheet);
+            water*=1.-surfaceCaustic*.07*smoothstep(.12,.58,thickness);
             // A broad refracted wave fold near the lower rim, not a repeating stripe.
             // Curved optical wave sheets with distinct front and back lips and a darker trough.
             // Local envelopes avoid the appearance of a continuous neon stripe.
@@ -4278,8 +4308,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=vec3(.87,.97,1.)*(spec*.64+spec2*.48+cpOceanStudioLight(reflected)*.42);
             float rim=exp(-pow(abs((abs(u)-.975)*65.),2.));
             float glassWidth=max(1.8,halfW*.115);
-            float shellEdge=exp(-pow(abs((sdf+.55)/.72),2.));
-            float shellInner=exp(-pow(abs((sdf+glassWidth)/.68),2.));
+            float shellEdge=exp(-pow(abs((sdf+.48)/.60),2.));
+            float shellInner=exp(-pow(abs((sdf+glassWidth)/.56),2.));
             float bevelBody=exp(-pow(abs((sdf+glassWidth*.50)/max(glassWidth*.47,1.)),2.));
             float bevelLight=.30+.70*pow(.5+.5*cos(angle+2.1),2.);
             float meniscus=exp(-frontPlane*frontPlane*1050.)*cavity;
@@ -4325,7 +4355,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col=mix(col,bubbleColor,sphereMask*.80);
             col+=mix(brightTint,vec3(.88,1.,1.),.74)*bubble*.52;
             float bubbleHighlight=exp(-dot(bubbleOffset+vec2(br*.36,br*.42),bubbleOffset+vec2(br*.36,br*.42))/max(br*br*.10,.00001))*step(.83,bh.y)*submerged;
-            col+=vec3(.96,1.,1.)*bubbleHighlight*1.05;
+            col+=vec3(.98,1.,1.)*bubbleHighlight*1.18;
             float alpha=mix(.018,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.44+fresnel*.20+meniscus*.38+spec*.26+bubble*.17+shellEdge*.65+shellInner*.30+cpOceanStudioLight(reflected)*.35;
             gl_FragColor=vec4(clamp(col,0.,1.),coverage*min(.99,alpha)*uFill);
           }
