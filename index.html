@@ -3079,7 +3079,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 </style>
 <style id="clearpath-ocean-studio">
 #tab-overview .debt-overview-card .chart-container,#tab-budget .chart-container{background:radial-gradient(ellipse at 50% 68%,#9dd6ff35,transparent 65%)!important}
-#tab-overview .debt-overview-card .chart-container canvas,#tab-budget .chart-container canvas{filter:drop-shadow(0 3px 2px #286ba833) drop-shadow(0 9px 10px #237eb647)!important}
+#tab-overview .debt-overview-card .chart-container canvas,#tab-budget .chart-container canvas{filter:drop-shadow(0 2px 2px #286ba81c) drop-shadow(0 5px 7px #237eb61f)!important}
 </style>
 </head>
 <body>
@@ -4013,6 +4013,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           uniform vec3 uColor;
           uniform float uTime,uFill,uMotion;
           uniform float uProjectionPass;
+          uniform vec4 uReceiverBounds;
           uniform vec4 uWaves[4];
           uniform vec2 uFluid;
           uniform float uGravityLevel; // area-corrected mean surface, span-dependent scale
@@ -4101,43 +4102,46 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float sdf=length(max(edge,0.))+min(max(edge.x,edge.y),0.)-roundness;
             float coverage=1.-smoothstep(-.7,.7,sdf);
             if(uProjectionPass>.5){
-              // Separate receiver-plane lighting. Sparse moving sources on the glass
-              // focus colored light into softly feathered fans and bright focal spots.
+              // Connected contact illumination, with sparse crossed caustic rays.
               float reach=max(halfW*1.28,2.);
-              if(sdf>reach||sdf<-.8||q<halfW*.78){gl_FragColor=vec4(0.);return;}
-              float dist=clamp(sdf/reach,0.,1.);
+              if(sdf>reach||sdf<-halfW*.22||q<halfW*.78){gl_FragColor=vec4(0.);return;}
+              float dist=max(0.,sdf)/reach;
               float clock=uTime*uMotion;
-              float receiver=smoothstep(-.48,.85,p.y/max(len,1.));
-              float boundary=smoothstep(-.8,1.4,sdf)*(1.-smoothstep(.62,1.,dist));
-              float radialFade=smoothstep(.78,1.04,q/max(halfW,1.));
+              float receiver=smoothstep(-.35,.85,p.y/max(len,1.));
+              float boundary=(1.-smoothstep(.55,1.,dist))*smoothstep(-halfW*.22,-halfW*.04,sdf);
+              float radialFade=smoothstep(.78,1.,q/max(halfW,1.));
+              float canvasEdge=min(min(p.x-uReceiverBounds.x,uReceiverBounds.z-p.x),min(p.y-uReceiverBounds.y,uReceiverBounds.w-p.y));
+              float canvasFade=smoothstep(0.,max(halfW*.56,2.),canvasEdge);
               float lightSum=0.,hotSum=0.;
-              // At most four lens foci per arc, fewer on narrow chambers.
-              float count=clamp(ceil(span*radius/max(halfW*1.9,1.)),1.,4.);
-              for(int j=0;j<4;j++){
+              float count=clamp(ceil(span*radius/max(halfW*2.6,1.)),1.,3.);
+              for(int j=0;j<3;j++){
                 float k=float(j);
                 if(k>=count)continue;
-                float fraction=(k+.5+.15*sin(clock*.43+k*2.1))/count;
+                float fraction=(k+.5+.09*sin(clock*.37+k*2.1))/count;
                 float sourceAngle=start+span*fraction;
                 vec2 axis=vec2(cos(sourceAngle),sin(sourceAngle));
                 vec2 crossAxis=vec2(-axis.y,axis.x);
-                vec2 delta=(p-axis*(radius+halfW))/max(halfW,1.);
+                vec2 delta=(p-axis*(radius+halfW*.96))/max(halfW,1.);
                 float x=dot(delta,axis),y=dot(delta,crossAxis);
-                float spread=.10+.44*max(x,0.);
-                float fan=exp(-pow(abs(y)/max(spread,.08),2.))*exp(-pow(abs(x-.38)*1.45,2.));
-                float bend=y-.20*sin(k*2.3+clock*.4)*x-.27*x*x;
-                float streak=exp(-bend*bend*65.)*exp(-pow(abs(x-.49)*2.8,2.));
-                float focus=exp(-pow(abs(x-.33)*5.5,2.)-y*y*85.);
-                float power=.35+.65*smoothstep(-.40,.9,axis.y);
-                lightSum+=power*(fan*.30+streak*.30+focus*.38);
-                hotSum+=power*focus;
+                float power=smoothstep(-.42,.68,axis.y)*(.72+.28*cos(k*2.1+clock*.36));
+                float spread=.19+.33*max(x,0.);
+                float fan=exp(-y*y/max(spread*spread,.02))*exp(-max(x,0.)*3.1);
+                float bend=.48+.17*sin(k*2.7+clock*.31);
+                float branchA=y-bend*x-.13*x*x;
+                float branchB=y+.70*x-.10*x*x;
+                float rays=(exp(-branchA*branchA*130.)+exp(-branchB*branchB*150.))*exp(-max(x,0.)*3.8);
+                float core=exp(-x*x*55.-y*y*105.);
+                lightSum+=power*(fan*.42+rays*.30+core*.54);
+                hotSum+=power*(core+.42*rays);
               }
-              float pool=exp(-dist*dist*5.)*.22*receiver;
-              float energy=(pool+lightSum)*boundary*radialFade;
+              float contact=exp(-dist*dist*12.)*(.06+.36*receiver);
+              float energy=(contact+lightSum)*boundary*radialFade*canvasFade;
               vec3 hue=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
               float minHue=min(hue.r,min(hue.g,hue.b));
-              hue=clamp((hue-minHue*.65)/max(1.-minHue*.65,.1),0.,1.);
-              vec3 glow=mix(hue,vec3(.97,1.,1.),clamp(hotSum*.85,0.,.92));
-              gl_FragColor=vec4(glow,min(.82,energy)*uFill);
+              hue=clamp((hue-minHue*.55)/max(1.-minHue*.55,.1),0.,1.);
+              // A luminous cyan/gold wash with a white core, not dark colored blobs.
+              vec3 glow=mix(mix(hue,vec3(.72,.96,1.),.24),vec3(.99,1.,1.),clamp(hotSum*.90,0.,.96));
+              gl_FragColor=vec4(glow,min(.88,energy)*uFill);
               return;
             }
             if(coverage<=0.){gl_FragColor=vec4(0.);return;}
@@ -4389,7 +4393,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.deleteShader(vs);gl.deleteShader(fs);
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
         const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass'])loc[name]=gl.getUniformLocation(program,name);
+        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();cpOcean3DDisabled=true;cpOcean3DGPU=null;});
         cpOcean3DGPU={canvas,gl,program,buffer,position,loc};
@@ -4457,6 +4461,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.uniform1f(loc.uTime,simTime);
         gl.uniform1f(loc.uFill,1);
         gl.uniform1f(loc.uProjectionPass,projection?1:0);
+        gl.uniform4f(loc.uReceiverBounds,-x*pixelScale,-y*pixelScale,(chart.width-x)*pixelScale,(chart.height-y)*pixelScale);
         gl.uniform1f(loc.uMotion,motion?1:0);
         gl.uniform2f(loc.uFluid,corrected,waveScale);
         const gravityKey=[Math.round(startAngle*1000),Math.round(arcSpan*1000),Math.round(ri*10),Math.round(ro*10)].join(':');
