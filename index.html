@@ -3024,6 +3024,24 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.nav-buttons,.nav-buttons.cw-liquid-ready{background:#edf5fce6!important}}
 @media(prefers-reduced-transparency:reduce){.nav-buttons,.nav-buttons.cw-liquid-ready,.nav-buttons.cw-liquid-ready.cw-refract{background:#f7faff!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}#tab-overview .cp-quick-metric:nth-child(n){background:#fff!important}}
 </style>
+<style id="clearpath-mobile-optics">
+/* Mobile-first optical rim: localized edge blur, a clear central window. */
+.nav-buttons,.nav-buttons.cw-liquid-ready{
+ background:linear-gradient(175deg,#ffffff12,#ffffff04 48%,#c7e4f51c)!important;
+ -webkit-backdrop-filter:blur(1.5px) saturate(155%) contrast(1.04)!important;backdrop-filter:blur(1.5px) saturate(155%) contrast(1.04)!important;
+ border-radius:32px!important;border-color:#fffffff2!important;border-bottom-color:#8aaccaa0!important;
+ box-shadow:0 9px 24px #284e752c,0 2px 4px #284e7520,inset 0 2px 3px #fff,inset 0 -4px 5px #7299bd55,inset 3px 0 5px #ffffffc0,inset -3px 0 5px #ffffffa0!important;
+}
+.nav-buttons::before{background:none!important;box-shadow:inset 0 3px 4px #ffffffd9,inset 0 -2px 3px #a9cde577!important}
+.nav-buttons::after{background:none!important;box-shadow:inset 0 0 0 2px #ffffff60,inset 0 -5px 7px #7baed04d!important}
+.cw-mobile-rim{position:absolute;inset:0;pointer-events:none;z-index:0;width:100%;height:100%;border-radius:inherit}
+.cw-liquid-lens{background:radial-gradient(ellipse at 22% 0%,#ffffffb0,transparent 46%),linear-gradient(160deg,#ffffff22,#9bc9ea22 54%,#d8f5ff55);border-radius:24px;border:1px solid #fffffff5;border-bottom-color:#7eadd5b0;box-shadow:0 3px 8px #2d578337,inset 0 2px 3px #fff,inset 0 -4px 6px #6b9bc34a,inset 2px 0 4px #ffffffc0,inset -2px 0 4px #ffffffb0}
+.cw-liquid-lens::before{background:linear-gradient(180deg,#ffffff66,transparent 23%,transparent 82%,#a9ddf955)!important}
+.nav-buttons .btn:not(.active),.nav-buttons .btn:not(.active) .nav-icon{color:#203951!important;text-shadow:0 0 3px #fff,0 1px 2px #fff!important}
+.nav-buttons .btn.active,.nav-buttons .btn.active .nav-icon{color:#12477f!important;text-shadow:0 0 3px #fff!important}
+@media(prefers-reduced-transparency:reduce){.nav-buttons,.nav-buttons.cw-liquid-ready,.nav-buttons.cw-liquid-ready.cw-refract{background:#f7faff!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.cw-mobile-rim{display:none}.cw-liquid-lens{background:#dceafb!important}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.nav-buttons,.nav-buttons.cw-liquid-ready{background:#edf5fce6!important}}
+</style>
 </head>
 <body>
 
@@ -3551,6 +3569,37 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       g.addColorStop(.91,shade(255,.66,.96));g.addColorStop(1,shade(0,.18,.96));
       cache.values.set(key,g);return g;
     }
+    const cpLiquidTubeCache=new WeakMap();
+    function cpLiquidTubeTexture(chart,arc,color){
+      const {x,y,innerRadius:ri,outerRadius:ro}=arc;
+      if(![x,y,ri,ro].every(Number.isFinite)||ro-ri<3)return null;
+      // Quantize radii for hover stability; reuse the texture across segments of the same color.
+      const outer=Math.ceil(ro),inner=Math.round(ri),key=[outer,inner,color].join(':');
+      let cache=cpLiquidTubeCache.get(chart);
+      if(!cache){cache=new Map();cpLiquidTubeCache.set(chart,cache);}
+      if(cache.has(key))return cache.get(key);
+      // Cache only final-size textures; the normal Chart.js gradient handles entrance animation.
+      if(chart.animating)return null;
+      const size=2*outer+4,canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+      const ctx=canvas.getContext('2d');if(!ctx)return null;
+      const image=ctx.createImageData(size,size),data=image.data,c=size/2,m=(outer+inner)/2,t=(outer-inner)/2;
+      const rgb=color.slice(1).match(/../g)?.map(v=>parseInt(v,16));if(!rgb||rgb.length!==3)return null;
+      for(let py=0;py<size;py++)for(let px=0;px<size;px++){
+        const dx=px+.5-c,dy=py+.5-c,d=Math.hypot(dx,dy),u=(d-m)/t;
+        if(Math.abs(u)>1.03||d===0)continue;
+        const z=Math.sqrt(Math.max(0,1-u*u)),nx=u*dx/d,ny=u*dy/d;
+        const light=Math.max(0,-.38*nx-.52*ny+.76*z);
+        const spec=Math.pow(Math.max(0,-.28*nx-.40*ny+.87*z),24);
+        const fresnel=Math.pow(1-z,2.4),caustic=Math.exp(-Math.pow((u+.72)*8,2))*(.35+.65*Math.max(0,dy/d));
+        const absorption=.52+.46*light,white=Math.min(.94,.58*spec+.65*fresnel+.48*caustic);
+        const k=(py*size+px)*4;
+        for(let j=0;j<3;j++)data[k+j]=Math.min(255,Math.round(rgb[j]*absorption*(1-white)+255*white));
+        data[k+3]=Math.round(255*Math.min(1,Math.max(0,(1-Math.abs(u))*t+.5))*(.74+.24*fresnel));
+      }
+      ctx.putImageData(image,0,0);
+      if(cache.size>=32)cache.clear();
+      const texture={canvas,c};cache.set(key,texture);return texture;
+    }
     // Simulated optical glass bead: a localized gradient, not a live framebuffer filter.
     function cpLiquidBead(ctx,x,y,r){
       if(!Number.isFinite(x)||!Number.isFinite(y)||r<=0)return;
@@ -3620,6 +3669,10 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
             if(b<=a)return;
             ctx.save();ctx.globalAlpha=cpPrismFocusAlpha(chart,i,selected);
             ctx.beginPath();ctx.arc(x,y,outerRadius-1,a,b);ctx.arc(x,y,innerRadius+1,b,a,true);ctx.closePath();ctx.clip();
+            // The procedural normal field replaces flat gradient shading on settled rings.
+            const color=chart.canvas.id==='debtChart'?cpOceanDebtColor(i):CP_OCEAN_BUDGET_COLORS[i%CP_OCEAN_BUDGET_COLORS.length];
+            const tube=cpLiquidTubeTexture(chart,arc,color);
+            if(tube){ctx.drawImage(tube.canvas,x-tube.c,y-tube.c);ctx.restore();return;}
             // Cylindrical highlights with an opposing internal absorption band.
             const depth=ctx.createRadialGradient(x,y,innerRadius,x,y,outerRadius);
             depth.addColorStop(0,'#244b782f');depth.addColorStop(.10,'#ffffffa0');depth.addColorStop(.24,'#ffffff12');depth.addColorStop(.46,'#ffffff00');depth.addColorStop(.68,'#264b781c');depth.addColorStop(.87,'#ffffff55');depth.addColorStop(1,'#234b782b');
@@ -4817,6 +4870,19 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
  }
 
  const lens=document.createElement('span');lens.className='cw-liquid-lens';lens.setAttribute('aria-hidden','true');dock.appendChild(lens);
+ // Thin procedural rim artwork is rendered once per size, including WebKit.
+ const rim=document.createElement('canvas');rim.className='cw-mobile-rim';rim.setAttribute('aria-hidden','true');dock.insertBefore(rim,lens);
+ let rimSize='';
+ function drawRim(){
+   const w=dock.clientWidth,h=dock.clientHeight;if(!w||!h||rimSize===w+':'+h)return;rimSize=w+':'+h;
+   const dpr=Math.min(2,window.devicePixelRatio||1);rim.width=Math.round(w*dpr);rim.height=Math.round(h*dpr);
+   const ctx=rim.getContext('2d');if(!ctx)return;ctx.scale(dpr,dpr);
+   const rad=Math.min(30,h/2,w/2);
+   function path(inset){const x=inset,y=inset,a=w-2*inset,b=h-2*inset,r=Math.max(0,rad-inset);ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+a,y,x+a,y+b,r);ctx.arcTo(x+a,y+b,x,y+b,r);ctx.arcTo(x,y+b,x,y,r);ctx.arcTo(x,y,x+a,y,r);ctx.closePath();}
+   const gl=ctx.createLinearGradient(0,0,w*.24,h);gl.addColorStop(0,'#ffffff');gl.addColorStop(.22,'#ffffff88');gl.addColorStop(.47,'#9abed322');gl.addColorStop(.78,'#5794bd55');gl.addColorStop(.92,'#d7f6ffbd');gl.addColorStop(1,'#ffffffd9');
+   path(2);ctx.strokeStyle=gl;ctx.lineWidth=3;ctx.stroke();
+   path(5);ctx.strokeStyle=gl;ctx.globalAlpha=.48;ctx.lineWidth=2;ctx.stroke();
+ }
  const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
  let last=null,animation=null;
  function align(animate){
@@ -4829,21 +4895,21 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
    lens.style.width=next.w+'px';lens.style.height=next.h+'px';lens.style.transform='translate('+next.x+'px,'+next.y+'px)';
    dock.classList.add('cw-liquid-ready');
    if(animate&&old&&!motion.matches&&typeof lens.animate==='function'){
-      const dx=old.x-next.x,dy=old.y-next.y,stretch=Math.min(1.42,1+Math.abs(dx)/Math.max(next.w,1)*.12);
-      const frame=(x,y,sx,sy,radius)=>({transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')',borderRadius:radius||'19px'});
+      const dx=old.x-next.x,dy=old.y-next.y,stretch=Math.min(1.53,1+Math.abs(dx)/Math.max(next.w,1)*.15);
+      const frame=(x,y,sx,sy,radius)=>({transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')',borderRadius:radius||'24px'});
       animation=lens.animate([
        {...frame(old.x+(old.w-next.w)/2,old.y+(old.h-next.h)/2,old.w/next.w,old.h/next.h),offset:0},
-       {...frame(next.x+dx*.42,next.y+dy*.42,stretch,.92,dx<0?'45% 28% 28% 45% / 55% 48% 48% 55%':'28% 45% 45% 28% / 48% 55% 55% 48%'),offset:.38},
+       {...frame(next.x+dx*.42,next.y+dy*.42,stretch,.87,dx<0?'45% 28% 28% 45% / 55% 48% 48% 55%':'28% 45% 45% 28% / 48% 55% 55% 48%'),offset:.38},
        {...frame(next.x-dx*.035,next.y,0.97,1.035),offset:.79},
        {...frame(next.x,next.y,1,1),offset:1}
-      ],{duration:460,easing:'cubic-bezier(.20,.78,.20,1)',fill:'none'});
+      ],{duration:500,easing:'cubic-bezier(.20,.78,.20,1)',fill:'none'});
    }
    last=next;
  }
  const observer=new MutationObserver(()=>align(true));observer.observe(dock,{subtree:true,attributes:true,attributeFilter:['class'],childList:true});
- if(typeof ResizeObserver==='function'){new ResizeObserver(()=>{align(false);updateOptics();}).observe(dock);}
+ if(typeof ResizeObserver==='function'){new ResizeObserver(()=>{align(false);updateOptics();drawRim();}).observe(dock);}
  window.addEventListener('resize',()=>align(false),{passive:true});
- requestAnimationFrame(()=>{align(false);updateOptics();});
+ requestAnimationFrame(()=>{align(false);updateOptics();drawRim();});
 })();
 </script>
 </body>
