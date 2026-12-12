@@ -4299,6 +4299,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform vec4 bounds;
         uniform float extent;
         uniform vec2 receiverRing;
+        uniform vec2 arcRange;
+        uniform float timePhase;
         void main(){
           float core=texture2D(rays,uv).r;
           float soft=0.;
@@ -4308,7 +4310,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           soft/=9.;
           // Reject broad uniform illumination, keeping local concentrations.
           float detail=max(0.,core-soft*.94);
-          float e=detail*2.1+core*.30+soft*.16;
+          float e=detail*1.6+core*.26+soft*.12;
           vec3 hue=color/max(max(color.r,color.g),max(color.b,.01));
           hue=clamp(hue*1.6+vec3(.10,.30,.28),0.,1.);
           vec3 light=mix(hue,vec3(.98,1.,1.),smoothstep(.16,.65,core));
@@ -4316,9 +4318,30 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
           float outward=length(p)-receiverRing.x;
-          float mask=smoothstep(-h*.04,h*.15,outward)*(1.-smoothstep(h*.70,h*1.25,outward));
+          float mask=smoothstep(-h*.04,h*.10,outward)*(1.-smoothstep(h*.65,h*1.25,outward));
+          // Sparse reference-style optical accents, tied to the same lens
+          // positions as the chamber glints. Ray density remains the underlay.
+          float count=clamp(ceil(arcRange.y*(receiverRing.x-h)/max(h*2.6,1.)),1.,3.);
+          float focus=0.,raysLight=0.;
+          for(int j=0;j<3;j++){
+            float k=float(j);if(k>=count)continue;
+            float angle=arcRange.x+arcRange.y*(k+.5+.09*sin(timePhase*.37+k*2.1))/count;
+            vec2 axis=vec2(cos(angle),sin(angle));
+            vec2 tangent=vec2(-axis.y,axis.x);
+            vec2 d=(p-axis*(receiverRing.x+h*.38))/max(h,1.);
+            float x=dot(d,axis),y=dot(d,tangent);
+            float weight=smoothstep(-.32,.70,axis.y)*(.72+.28*cos(k*2.1+timePhase*.36));
+            float coreLight=exp(-x*x*100.-y*y*140.);
+            float l1=y-(.48+.13*sin(k*2.))*x;
+            float l2=y+(1.12+.20*cos(k*2.))*x;
+            float streak=(exp(-l1*l1*230.)+exp(-l2*l2*180.))*exp(-abs(x)*3.8);
+            focus+=weight*coreLight;
+            raysLight+=weight*(streak*.40+exp(-x*x*9.-y*y*16.)*.12);
+          }
+          e=e*.65+focus*1.4+raysLight*.65;
+          light=mix(light,vec3(.99,1.,1.),clamp(focus*1.35+raysLight*.46,0.,1.));
           float fade=smoothstep(0.,max(h*.48,8.),edge)*smoothstep(0.,.09,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
-          gl_FragColor=vec4(light,min(.65,1.-exp(-e*1.35))*fade*mask);
+          gl_FragColor=vec4(light,min(.84,1.-exp(-e*1.6))*fade*mask);
         }`;
       function link(v,f){
         const vs=shader(gl.VERTEX_SHADER,v),fs=shader(gl.FRAGMENT_SHADER,f),p=gl.createProgram();
@@ -4330,7 +4353,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const trace=link(vsSrc,fsSrc),resolve=link(quadVS,quadFS);
         const locations=(p,names)=>Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(p,n)]));
         const samples=gl.createBuffer(),tex=gl.createTexture(),fb=gl.createFramebuffer();
-        return {trace,resolve,samples,tex,fb,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','source']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing'])};
+        return {trace,resolve,samples,tex,fb,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','source']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase'])};
       }catch(e){return null;}
     }
     function cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,start,span,time,motion,level){
@@ -4368,7 +4391,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.useProgram(c.resolve);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(c.resolvePos);gl.vertexAttribPointer(c.resolvePos,2,gl.FLOAT,false,0,0);
         gl.bindTexture(gl.TEXTURE_2D,c.tex);gl.uniform1i(c.r.rays,0);gl.uniform2f(c.r.texel,1/n,1/n);gl.uniform3f(c.r.color,...rgb);
-        gl.uniform4f(c.r.bounds,-x,-y,chart.width-x,chart.height-y);gl.uniform1f(c.r.extent,extent);gl.uniform2f(c.r.receiverRing,radius+h,h);
+        gl.uniform4f(c.r.bounds,-x,-y,chart.width-x,chart.height-y);gl.uniform1f(c.r.extent,extent);gl.uniform2f(c.r.receiverRing,radius+h,h);gl.uniform2f(c.r.arcRange,start,span);gl.uniform1f(c.r.timePhase,motion?time:0);
         gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(c.resolvePos);
         if(gl.getError()!==gl.NO_ERROR)throw Error('Caustic draw failed');
         ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);
@@ -4769,7 +4792,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float lowerLight=exp(-pow(abs((opticalU-.38)*2.4),2.))*(.12+.88*max(0.,radial.y));
             float lightPath=thickness/max(abs(ray.z),.58);
             vec3 beamTrans=exp(-absorption*lightPath*.62);
-            vec3 water=mix(dyeLight*1.08,base*.27,opticalDepth);
+            vec3 water=mix(dyeLight*1.10,base*.24,opticalDepth);
             water+=beamTrans*(.10+.29*upperLight+.36*lowerLight);
             water+=env*beamTrans*(.10+.26*lowerLight+.20*upperLight);
             water+=mix(base,vec3(.82,.98,1.),.22)*(upperLight*.26+lowerLight*.34);
@@ -4833,7 +4856,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float trough=exp(-pow(abs(foldDistance-.12)*7.,2.))*foldGate;
             water*=1.-trough*.24;
             water+=lensTint*exp(-foldDistance*foldDistance*18.)*foldGate*.31;
-            water+=mix(brightTint,vec3(1.),.76)*(foldLight*.94+foldBack*.46);
+            water+=mix(brightTint,vec3(1.),.62)*(foldLight*1.04+foldBack*.38);
             // A second curved lens sheet, visible through the first in the lower arc.
             float rearFold=opticalU+.31+.22*sin(angle*5.1-clock*.43+.6);
             float rearPacket=pow(.5+.5*cos(angle*3.6+clock*.31-1.1),4.);
@@ -4852,7 +4875,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=vec3(.94,.98,1.)*studioBand*studioGate*(.12+.48*fresnel);
             col+=vec3(.87,.97,1.)*(spec*.64+spec2*.48+cpOceanStudioLight(reflected)*.42);
             float rim=exp(-pow(abs((abs(u)-.975)*65.),2.));
-            float glassWidth=max(2.1,halfW*.145);
+            float glassWidth=max(2.1,halfW*.165);
             float shellEdge=exp(-pow(abs((sdf+.48)/.90),2.));
             float shellInner=exp(-pow(abs((sdf+glassWidth)/.85),2.));
             float bevelBody=exp(-pow(abs((sdf+glassWidth*.50)/max(glassWidth*.47,1.)),2.));
@@ -4878,7 +4901,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float linkedGlint=cpLensGlint(angle,start,span,radius,halfW,clock);
             float glintEnergy=glintGate*(shellInner*.65+foldLight*.72)+glintCore*(shellInner*.90+foldLight*1.12);
             glintEnergy+=linkedGlint*(shellEdge*1.7+shellInner*1.15+foldLight*.75);
-            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*1.10+meniscus*crestSpark*.85;
+            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*1.18+meniscus*crestSpark*1.02;
             float peakEnergy=max(0.,glintEnergy+crestEnergy);
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
             float broadBevel=exp(-pow(abs((sdf+glassWidth)/max(1.4,halfW*.065)),2.));
