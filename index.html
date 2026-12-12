@@ -3048,6 +3048,16 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
 #tab-overview #chartLegend .legend-item.dimmed,#tab-budget #budgetLegend .legend-item.dimmed{opacity:.84!important}
 @media(prefers-reduced-motion:reduce){#tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item{transition:none!important;transform:none!important}}
 </style>
+<style id="clearpath-pure-water-phase3">
+.cp-water-ring-host{position:relative!important}
+.cp-water-ring-bubble{position:absolute;z-index:3;left:50%;top:73%;transform:translate(-50%,6px) scale(.93);pointer-events:none;opacity:0;visibility:hidden;max-width:72%;width:max-content;box-sizing:border-box;text-align:center;padding:7px 13px;border-radius:17px;border:1px solid #fff;border-bottom-color:#a4bdd4c2;background:radial-gradient(ellipse at 12% 0%,#fff,transparent 68%),linear-gradient(160deg,#fffffff2,#e2f1faf5);box-shadow:0 4px 14px #28557725,inset 0 2px 2px #fff,inset 0 -2px 4px #8eb7d52b;transition:opacity 180ms ease,transform 380ms cubic-bezier(.2,.75,.24,1.16),visibility 180ms}
+.cp-water-ring-bubble.is-visible{opacity:1;visibility:visible;transform:translate(-50%,0) scale(1)}
+.cp-water-ring-bubble span,.cp-water-ring-bubble strong{display:block;color:#142438!important;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cp-water-ring-bubble span{font-size:.70rem;font-weight:500;color:#394d63!important}
+.cp-water-ring-bubble strong{font-size:.91rem;font-weight:650;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){.cp-water-ring-bubble{transition:none!important}}
+@media(prefers-reduced-transparency:reduce){.cp-water-ring-bubble{background:#fff!important}}
+</style>
 </head>
 <body>
 
@@ -3439,6 +3449,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
             ctx.beginPath();ctx.arc(centerX,centerY,radius*.71,0,Math.PI*2);
             ctx.fillStyle=glow;ctx.fill();
             const water=chart._cpWaterCenter;
+            if(Number.isFinite(chart._cpWaterFill))ctx.globalAlpha*=.28+.72*Math.min(1,chart._cpWaterFill*1.45);
             const amount=water?(water.value<0?'-':'')+'$'+Math.abs(Math.round(water.value)).toLocaleString('en-US'):opts.amountText || '$0';
             if(water?.pulse){ctx.translate(centerX,centerY);ctx.scale(1+water.pulse,1+water.pulse);ctx.translate(-centerX,-centerY);}
             ctx.font = '600 '+Math.max(17,Math.min(32,radius*.27))+'px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto';
@@ -3568,6 +3579,9 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         chart._cpFocusFrame=p<1?requestAnimationFrame(tick):null;
       }
       tick(start);
+      cpWaterBubble(chart,selected);
+      if(!immediate&&selected!==null)cpWaterPremiumStart(chart,selected);
+      else if(selected===null){if(chart._cpWaterGlintFrame)cancelAnimationFrame(chart._cpWaterGlintFrame);chart._cpWaterGlintFrame=null;chart._cpWaterGlint=null;}
     }
     // Pure Water Phase 1. Keep saturated legend colors; the ring transmits a pale version.
     function cpPrismArcColor(context,colors){
@@ -3653,7 +3667,59 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
           const sheen=ctx.createRadialGradient(px,py,0,px,py,Math.max(t,1));sheen.addColorStop(0,'rgba(255,255,255,'+ripple.amplitude+')');sheen.addColorStop(1,'rgba(255,255,255,0)');
           ctx.beginPath();ctx.arc(x,y,mid,lo,hi);ctx.strokeStyle=sheen;ctx.lineWidth=t*.72;ctx.lineCap='round';ctx.stroke();}
       }
+      // Moving light follows the fill front; a brief bead travels across the settled surface.
+      const fill=chart._cpWaterFill;
+      const premium=chart._cpWaterGlint;
+      const target=arc.getProps(['startAngle','endAngle'],true);
+      const filling=Number.isFinite(fill)&&fill<.999&&endAngle<target.endAngle-.001;
+      const glint=filling?{angle:b-Math.min(.025,(b-a)*.12),strength:.78}:premium&&premium.index===index?{angle:a+(b-a)*premium.p,strength:premium.alpha}:null;
+      if(glint&&b>a){
+        const px=x+mid*Math.cos(glint.angle),py=y+mid*Math.sin(glint.angle),rad=Math.min(t*.42,Math.max(1,(b-a)*mid*.35));
+        const g=ctx.createRadialGradient(px,py,0,px,py,Math.max(1,rad));
+        g.addColorStop(0,'rgba(255,255,255,'+glint.strength+')');g.addColorStop(.30,'rgba(255,255,255,'+(glint.strength*.65)+')');g.addColorStop(1,'rgba(255,255,255,0)');
+        ctx.fillStyle=g;ctx.beginPath();ctx.arc(px,py,Math.max(1,rad),0,Math.PI*2);ctx.fill();
+      }
       ctx.restore();
+    }
+    // Premium motion runs in short, finite bursts only while the chart is visible.
+    function cpWaterVisible(chart){
+      if(!chart.canvas?.isConnected||document.hidden)return false;
+      const rect=chart.canvas.getBoundingClientRect();
+      return rect.width>0&&rect.height>0&&rect.bottom>0&&rect.top<window.innerHeight;
+    }
+    function cpWaterPremiumStart(chart,index=null){
+      if(!['debtChart','budgetChart'].includes(chart.canvas?.id))return;
+      if(chart._cpWaterGlintFrame)cancelAnimationFrame(chart._cpWaterGlintFrame);
+      chart._cpWaterGlint=null;chart._cpWaterGlintFrame=null;
+      if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||!cpWaterVisible(chart))return;
+      const values=chart.data.datasets[0].data;
+      const chosen=Number.isInteger(index)&&values[index]>0?index:values.indexOf(Math.max(...values));
+      if(chosen<0||!(values[chosen]>0))return;
+      const start=performance.now(),duration=index===null?1100:640;
+      let last=0;
+      function tick(now){
+        if(!cpWaterVisible(chart)||window.matchMedia('(prefers-reduced-motion: reduce)').matches){chart._cpWaterGlint=null;chart._cpWaterGlintFrame=null;return;}
+        const p=Math.min(1,(now-start)/duration);
+        if(now-last>=30||p===1){last=now;chart._cpWaterGlint=p<1?{index:chosen,p,alpha:(index===null?.40:.86)*Math.sin(Math.PI*p)}:null;chart.draw();}
+        chart._cpWaterGlintFrame=p<1?requestAnimationFrame(tick):null;
+      }
+      chart._cpWaterGlintFrame=requestAnimationFrame(tick);
+    }
+    function cpWaterBubble(chart,index){
+      if(!chart.canvas)return;
+      let bubble=chart._cpWaterBubble;
+      const valid=Number.isInteger(index)&&index>=0&&index<chart.data.labels.length;
+      if(!valid){if(bubble){bubble.classList.remove('is-visible');bubble.setAttribute('aria-hidden','true');}return;}
+      if(!bubble){
+        const parent=chart.canvas.parentElement;
+        parent.classList.add('cp-water-ring-host');
+        bubble=document.createElement('div');bubble.className='cp-water-ring-bubble';bubble.setAttribute('role','status');bubble.setAttribute('aria-live','polite');
+        bubble.append(document.createElement('span'),document.createElement('strong'));
+        parent.appendChild(bubble);chart._cpWaterBubble=bubble;
+      }
+      bubble.firstElementChild.textContent=String(chart.data.labels[index]);
+      bubble.lastElementChild.textContent=Number(chart.data.datasets[0].data[index]||0).toLocaleString('en-US',{style:'currency',currency:'USD'});
+      bubble.setAttribute('aria-hidden','false');bubble.classList.add('is-visible');
     }
     // Simulated optical glass bead: a localized gradient, not a live framebuffer filter.
     function cpLiquidBead(ctx,x,y,r){
@@ -3701,7 +3767,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
           }
         });
       },
-      beforeDestroy(chart){if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);chart._cpPayoffLens?.remove();},
+      beforeDestroy(chart){if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);if(chart._cpWaterGlintFrame)cancelAnimationFrame(chart._cpWaterGlintFrame);chart._cpWaterBubble?.remove();chart._cpPayoffLens?.remove();},
       afterEvent(chart,args){if(chart.canvas?.id==='cpPayoffChart'&&args.event.type==='mouseout')chart._cpPayoffLens?.classList.remove('is-visible');},
       beforeDatasetsDraw(chart){
         if(!['debtChart','budgetChart'].includes(chart.canvas?.id))return;
@@ -3963,7 +4029,9 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
     function cpOceanDebtColor(index){return CP_OCEAN_DEBT_COLORS[index % CP_OCEAN_DEBT_COLORS.length];}
     function cpOceanChartAnimation(){
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false :
-        { animateScale:true,animateRotate:true,duration:950,easing:'easeInOutCubic' };
+        {animateScale:false,animateRotate:true,duration:1050,easing:'easeInOutCubic',
+          onProgress:({chart,currentStep,numSteps})=>{chart._cpWaterFill=Math.min(1,currentStep/Math.max(1,numSteps));},
+          onComplete:({chart})=>{chart._cpWaterFill=1;cpWaterPremiumStart(chart);}};
     }
     function renderDebtChart() {
         const chartDebts=cpDebtEntries();
