@@ -4075,7 +4075,20 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec2 edge=vec2(abs(q)-halfW+roundness,roundness-endDist);
             float sdf=length(max(edge,0.))+min(max(edge.x,edge.y),0.)-roundness;
             float coverage=1.-smoothstep(-.7,.7,sdf);
-            if(coverage<=0.){gl_FragColor=vec4(0.);return;}
+            if(coverage<=0.){
+              // Project a soft, localized optical footprint onto the card outside the shell.
+              float reach=max(halfW*.52,2.);
+              if(sdf>reach||sdf<0.||uFill<=0.){gl_FragColor=vec4(0.);return;}
+              float dist=sdf/reach;
+              vec2 floorUV=p/max(halfW,1.);
+              float lightFold=cpOceanCausticField(floorUV*2.7+vec2(.2,-.35));
+              float sector=smoothstep(-.35,.85,p.y/max(len,1.));
+              float fade=sin(3.14159265*clamp(dist,0.,1.))*(1.-dist);
+              float illumination=fade*(.09+.65*lightFold)*(.22+.78*sector);
+              vec3 glow=mix(uColor,vec3(.75,.96,1.),.38);
+              gl_FragColor=vec4(glow,clamp(illumination*.60,0.,.32)*uFill);
+              return;
+            }
             float u=clamp(q/halfW,-.999,.999);
             float z=sqrt(max(.001,1.-u*u));
             vec2 radial=p/max(len,.001);
@@ -4099,7 +4112,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // A free surface stays horizontal in screen gravity, with a small dynamic tilt.
             // Smooth gravity surface with traveling capillary crests and wall menisci.
             float localX=p.x/max(halfW,1.);
-            float smallWave=uMotion*(.075*sin(localX*3.1-uTime*2.2)+.036*sin(localX*6.4+uTime*1.7));
+            // Low-frequency rolling swell with phase-coupled capillary ripples.
+            float clock=uTime*uMotion;
+            float phaseA=localX*2.35-clock*1.75;
+            float phaseB=localX*3.8+clock*1.12+.45*sin(phaseA);
+            float swell=.105*sin(phaseA)+.048*sin(2.*phaseA+.65)+.052*sin(phaseB);
+            float ripple=.018*sin(localX*9.2-clock*3.1+.9*sin(phaseA));
+            float smallWave=uMotion*(swell+ripple);
             float wallRise=.12*exp(-max(0.,-sdf)/max(halfW*.13,1.));
             float plane=(p.y-uGravityLevel)/max(halfW,1.)-wave*1.25-smallWave+wallRise;
             // Clip the viewing ray through an inset liquid volume, not a flat wet mask.
@@ -4112,11 +4131,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float frontPlane=plane-tilt*chord;
             float backPlane=plane+tilt*chord;
             float surfaceBand=smoothstep(-.025,.035,backPlane)*(1.-smoothstep(-.035,.025,frontPlane))*cavity;
-            vec3 surfaceNormal=normalize(vec3(-.23*cos(localX*3.1-uTime*2.2)*uMotion-slope*.06,-1.,tilt));
+            float waveSlope=uMotion*(.247*cos(phaseA)+.226*cos(2.*phaseA+.65)+.198*cos(phaseB)+.166*cos(localX*9.2-clock*3.1+.9*sin(phaseA)));
+            vec3 surfaceNormal=normalize(vec3(-waveSlope-slope*.06,-1.,tilt));
             vec3 base=clamp(uColor,vec3(.06),vec3(.98));
             vec3 absorption=-log(clamp(base,vec3(.08),vec3(.96)))*1.05;
             vec3 transmission=exp(-absorption*thickness*.92);
-            vec3 ray=refract(-view,waterNormal,1./1.333);
+            vec3 glassRay=refract(-view,normal,1./1.46);
+            vec3 ray=refract(glassRay,waterNormal,1.46/1.333);
+            if(dot(ray,ray)<.001)ray=reflect(glassRay,waterNormal);
             vec3 env=environment(ray);
             // Transmitted cool studio light with a saturated, luminous water body.
             // Color-preserving absorption, with a bright transmitted cyan/gold edge.
@@ -4141,7 +4163,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float caustic=cpOceanCausticField(field);
             float focus=pow(.5+.5*sin(angle*3.+uTime*.46*uMotion),3.)*.85+.15;
             water*=.78+.28*light;
-            water+=mix(brightTint,vec3(.80,.98,1.),.65)*caustic*focus*.42*pow(z,.4);
+            float secondFold=cpOceanCausticField(field*.63+vec2(.9,-1.2)+ray.xy*.35);
+            float opticalFocus=caustic*.72+secondFold*.28;
+            water+=mix(brightTint,vec3(.80,.98,1.),.62)*opticalFocus*(.25+.75*focus)*.68*pow(z,.4);
             // Refractive lens concentration near the water-air boundary.
             float surfaceFocus=exp(-pow(abs((plane-.12)*8.),2.))*(.45+.55*sin(localX*4.8-uTime*1.6*uMotion)*sin(localX*4.8-uTime*1.6*uMotion));
             water+=mix(brightTint,vec3(.80,1.,1.),.50)*surfaceFocus*.62;
@@ -4151,20 +4175,25 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col=mix(col,environment(reflected),clamp(fresnel*.75,0.,1.));
             col+=vec3(.87,.97,1.)*(spec*.90+spec2*.48+cpOceanStudioLight(reflected)*.65);
             float rim=exp(-pow(abs((abs(u)-.975)*65.),2.));
-            float shellEdge=exp(-pow((sdf+.65)/1.1,2.));
-            float shellInner=exp(-pow((sdf+2.5)/1.0,2.));
+            float glassWidth=max(1.6,halfW*.10);
+            float shellEdge=exp(-pow(abs((sdf+.65)/1.1),2.));
+            float shellInner=exp(-pow(abs((sdf+glassWidth)/1.0),2.));
             float meniscus=exp(-frontPlane*frontPlane*850.)*cavity;
             float rearMeniscus=exp(-backPlane*backPlane*620.)*cavity;
             float waveLip=exp(-pow(abs(frontPlane-.075)*20.,2.))*cavity;
             float surfaceLight=pow(max(0.,dot(waterNormal,normalize(vec3(-.28,-.48,.84)))),24.);
             col+=vec3(.30,.58,.75)*meniscus*(.35+.65*surfaceLight);
-            col+=vec3(.76,.94,1.)*rim*.64+vec3(.78,.96,1.)*meniscus*.78;
+            float crestSpark=pow(clamp(.5+.5*cos(phaseA+.6*sin(phaseB)),0.,1.),5.);
+            col+=vec3(.76,.94,1.)*rim*.58+mix(brightTint,vec3(.92,1.,1.),.78)*meniscus*(.54+.44*crestSpark);
+            col+=vec3(.85,.97,1.)*surfaceBand*surfaceGlint*.20;
             col+=mix(brightTint,vec3(.95,1.,1.),.68)*(waveLip*.28+rearMeniscus*.35);
             col+=vec3(.72,.93,1.)*surfaceBand*.075;
             col=mix(col,vec3(.91,.98,1.),shellEdge*.78);
             col=mix(col,mix(brightTint,vec3(.88,.97,1.),.45),shellInner*.42);
             // Sparse tiny refractive bubble rims, confined to wet regions.
-            vec2 bp=(p/max(halfW,1.))*1.15+vec2(.065*sin(uTime*.55+p.y/max(halfW,1.))*uMotion,uTime*.075*uMotion);
+            vec2 fluidUV=p/max(halfW,1.);
+            vec2 drift=vec2(.085*sin(clock*.65+fluidUV.y*1.6)+.045*sin(phaseA),clock*.085+.035*cos(fluidUV.x*2.+clock*.7))*uMotion;
+            vec2 bp=fluidUV*1.15+drift;
             vec2 bc=floor(bp),bf=fract(bp);
             vec2 bh=fract(sin(vec2(dot(bc,vec2(91.7,241.3)),dot(bc,vec2(191.3,117.1))))*1358.37);
             float br=.035+.045*bh.x;
@@ -4207,7 +4236,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const scale=1+Math.min(5,t*.20)*bulge/Math.max(ro,1);
         // Shared GPU tile, capped at 1.5x CSS pixels to protect mobile fill rate.
         const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1);
-        const extent=Math.ceil(ro*scale+3),size=Math.ceil(extent*2*dpr);
+        const extent=Math.ceil(ro*scale+t*.28+3),size=Math.ceil(extent*2*dpr);
         if(size>1024)return false;
         if(canvas.width!==size||canvas.height!==size){canvas.width=size;canvas.height=size;}
         const pixelScale=size/(extent*2);
