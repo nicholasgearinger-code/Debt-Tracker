@@ -3077,6 +3077,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 .cp-water-ring-bubble{background:radial-gradient(ellipse at 15% 0%,#fff,transparent 60%),linear-gradient(150deg,#e7f5ff,#a7d1f4)!important;border:1.5px solid #fff!important;box-shadow:0 5px 17px #357fc34d,inset 0 2px 3px #fff!important}
 @media(prefers-reduced-transparency:reduce){#tab-overview .debt-overview-card,#tab-budget>.card:has(#budgetChart){background:#f6faff!important}.cp-water-ring-bubble{background:#fff!important}}
 </style>
+<style id="clearpath-ocean-studio">
+#tab-overview .debt-overview-card .chart-container,#tab-budget .chart-container{background:radial-gradient(ellipse at 50% 68%,#9dd6ff35,transparent 65%)!important}
+#tab-overview .debt-overview-card .chart-container canvas,#tab-budget .chart-container canvas{filter:drop-shadow(0 3px 2px #286ba833) drop-shadow(0 9px 10px #237eb647)!important}
+</style>
 </head>
 <body>
 
@@ -3999,7 +4003,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           void main(){gl_Position=vec4(aPosition,0.,1.);}
         `;
         const fragment=`
+          #ifdef GL_FRAGMENT_PRECISION_HIGH
+          precision highp float;
+          #else
           precision mediump float;
+          #endif
           uniform vec2 uSize;
           uniform vec4 uShape;
           uniform vec3 uColor;
@@ -4033,6 +4041,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
           const float TAU=6.2831853;
           float wrap(float a){return mod(a+TAU,TAU);}
+          // Analytic studio environment: broad softbox plus narrow luminous strips.
+          float cpOceanStudioLight(vec3 d){
+            vec3 l=normalize(vec3(-.36,-.62,.70));
+            float strip=exp(-pow((d.x-l.x)*5.,2.)-pow((d.y-l.y)*13.,2.));
+            float bounce=exp(-pow((d.x-.40)*3.,2.)-pow((d.y-.54)*9.,2.));
+            return strip*.85+bounce*.65;
+          }
           vec3 environment(vec3 d){
             float panel=pow(max(0.,dot(d,normalize(vec3(-.5,-.65,.7)))),18.);
             float strip=pow(max(0.,dot(d,normalize(vec3(.65,.25,.75)))),42.);
@@ -4082,8 +4097,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float slope=(cpOcean3DWaveField(thetaNext,angle+ds,span,full)-cpOcean3DWaveField(thetaPrev,angle-ds,span,full))/(2.*ds);
             vec3 waterNormal=normalize(vec3(normal.xy+vec2(-radial.y,radial.x)*slope*.30,normal.z));
             // A free surface stays horizontal in screen gravity, with a small dynamic tilt.
-            float plane=(p.y-uGravityLevel)/max(halfW,1.)-wave*.85;
-            float wet=smoothstep(-.045,.045,plane);
+            // Smooth gravity surface with traveling capillary crests and wall menisci.
+            float localX=p.x/max(halfW,1.);
+            float smallWave=uMotion*(.075*sin(localX*3.1-uTime*2.2)+.036*sin(localX*6.4+uTime*1.7));
+            float wallRise=.12*exp(-max(0.,-sdf)/max(halfW*.13,1.));
+            float plane=(p.y-uGravityLevel)/max(halfW,1.)-wave*1.25-smallWave+wallRise;
+            float wet=smoothstep(-.035,.035,plane);
             float thickness=2.*z;
             vec3 base=clamp(uColor,vec3(.06),vec3(.98));
             vec3 absorption=(1.-base)*1.24;
@@ -4091,8 +4110,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 ray=refract(-view,waterNormal,1./1.333);
             vec3 env=environment(ray);
             // Transmitted cool studio light with a saturated, luminous water body.
-            vec3 water=mix(base*.38,base*1.35,.23+.77*pow(z,.65));
-            water=mix(water,env*transmission,.26);
+            // Color-preserving absorption, with a bright transmitted cyan/gold edge.
+            vec3 brightTint=mix(base,base/max(max(base.r,base.g),max(base.b,.1)),.58);
+            vec3 water=mix(base*.22,brightTint*.95,.18+.82*pow(z,.48));
+            water=mix(water,env*transmission,.19);
+            float focused=exp(-pow((u+.70)*5.4,2.));
+            water+=brightTint*focused*(.20+.52*max(0.,radial.y));
+            water+=brightTint*exp(-pow((u-.76)*7.,2.))*.34;
             float depthShade=.63+.37*smoothstep(-.8,.8,radial.y*u);
             water*=depthShade;
             float innerBounce=exp(-pow((u+.65)*5.,2.))*(.25+.75*max(0.,radial.y));
@@ -4105,17 +4129,26 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float caustic=cpOceanCausticField(field);
             float focus=pow(.5+.5*sin(angle*3.+uTime*.46*uMotion),3.)*.85+.15;
             water*=.78+.28*light;
-            water+=mix(base,vec3(.64,.96,1.),.72)*caustic*focus*.48*pow(z,.4);
+            water+=mix(brightTint,vec3(.80,.98,1.),.65)*caustic*focus*.42*pow(z,.4);
+            // Refractive lens concentration near the water-air boundary.
+            float surfaceFocus=exp(-pow((plane-.12)*8.,2.))*(.45+.55*sin(localX*4.8-uTime*1.6*uMotion)*sin(localX*4.8-uTime*1.6*uMotion));
+            water+=mix(brightTint,vec3(.80,1.,1.),.50)*surfaceFocus*.62;
             // The clear headspace is almost transparent, not a painted pale inner band.
-            vec3 air=mix(vec3(.92,.97,1.),env,.12);
+            vec3 air=mix(vec3(.92,.97,1.),env,.22);
             vec3 col=mix(air,water,wet);
             col=mix(col,environment(reflected),clamp(fresnel*.75,0.,1.));
-            col+=vec3(.87,.97,1.)*(spec*.78+spec2*.38);
+            col+=vec3(.87,.97,1.)*(spec*.90+spec2*.48+cpOceanStudioLight(reflected)*.65);
             float rim=exp(-pow((abs(u)-.975)*65.,2.));
-            float meniscus=exp(-plane*plane*1550.);
+            float shellEdge=exp(-pow((sdf+.65)/1.1,2.));
+            float shellInner=exp(-pow((sdf+2.5)/1.0,2.));
+            float meniscus=exp(-plane*plane*1050.);
+            float waveLip=exp(-pow((plane-.075)*20.,2.));
             float surfaceLight=pow(max(0.,dot(waterNormal,normalize(vec3(-.28,-.48,.84)))),24.);
             col+=vec3(.30,.58,.75)*meniscus*(.35+.65*surfaceLight);
-            col+=vec3(.76,.94,1.)*rim*.72+vec3(.64,.91,1.)*meniscus*.50;
+            col+=vec3(.76,.94,1.)*rim*.64+vec3(.78,.96,1.)*meniscus*.78;
+            col+=mix(brightTint,vec3(.95,1.,1.),.68)*waveLip*.36;
+            col=mix(col,vec3(.91,.98,1.),shellEdge*.78);
+            col=mix(col,mix(brightTint,vec3(.88,.97,1.),.45),shellInner*.42);
             // Sparse tiny refractive bubble rims, confined to wet regions.
             vec2 bp=field*.72+vec2(uTime*.045*uMotion,0.);
             vec2 bc=floor(bp),bf=fract(bp);
@@ -4123,8 +4156,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float br=.035+.045*bh.x;
             float bd=length(bf-(.20+.60*bh));
             float bubble=exp(-pow((bd-br)*85.,2.))*step(.83,bh.y)*wet;
-            col+=vec3(.60,.86,.98)*bubble*.48;
-            float alpha=mix(.045,.78,wet)+rim*.50+fresnel*.22+meniscus*.35+spec*.23+bubble*.17;
+            float bubbleCore=exp(-pow(bd/max(br,.001),2.)*3.)*step(.83,bh.y)*wet;
+            col=mix(col,col*.70,bubbleCore*.44);
+            col+=vec3(.68,.93,1.)*bubble*.72;
+            float alpha=mix(.075,.82,wet)+rim*.44+fresnel*.20+meniscus*.38+spec*.26+bubble*.17+shellEdge*.65+shellInner*.30+cpOceanStudioLight(reflected)*.35;
             gl_FragColor=vec4(clamp(col,0.,1.),coverage*min(.99,alpha)*uFill);
           }
         `;
@@ -4219,7 +4254,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
           }
           ys.sort((a,b)=>a-b);
-          gravity={key:gravityKey,level:ys[Math.floor((ys.length-1)*.18)]||0};
+          gravity={key:gravityKey,level:ys[Math.floor((ys.length-1)*.12)]||0};
           arc._cpGravity=gravity;
         }
         gl.uniform1f(loc.uGravityLevel,gravity.level*scale*pixelScale);
