@@ -3689,12 +3689,45 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
     }
     // Soft volumetric density and light variations move within the clipped annulus.
     // No stroked wave lines, no moving contour, no canvas pixel readbacks.
+    // Deep Ocean Fluid Dynamics: an animated free surface inside a fixed chart chamber.
+    // The fill is a visual material effect, never a second financial data encoding.
+    function cpWaterSloshSurface(chart,index,ri,ro,a,b,startAngle,seconds,now,full){
+      const t=ro-ri,span=b-a,mid=(ri+ro)/2;
+      const motion=!cpWaterMotion.matches;
+      const waves=(chart._cpWaterImpulses||[]).filter(w=>w.index===index);
+      const steps=Math.max(8,Math.min(100,Math.ceil(span*24)));
+      const radii=[];
+      let mean=0;
+      for(let j=0;j<=steps;j++){
+        const u=j/steps,v=a+span*u;
+        const envelope=full?1:Math.sin(Math.PI*u);
+        let displacement=motion?(.055*Math.sin(v*7-seconds*2.0)+.038*Math.sin(v*13+seconds*1.5))*envelope:0;
+        if(motion)for(const w of waves){
+          const age=Math.max(0,(now-w.time)*.001);
+          if(age>1.9)continue;
+          const delta=Math.abs(v-startAngle-w.local);
+          const d=full?Math.min(delta,Math.abs(cpWaterTau-delta)):delta;
+          const front=Math.exp(-Math.pow((d-age*2.0)*3.2,2));
+          displacement+=.22*Math.exp(-age*1.75)*Math.sin(d*13-age*15)*front*envelope;
+          displacement+=.10*Math.exp(-age*2.1)*Math.sin(Math.PI*u*2)*Math.sin(age*11);
+        }
+        radii.push(displacement);mean+=displacement*(j===0||j===steps?.5:1);
+      }
+      mean/=steps;
+      // Keep approximately the same liquid cross-sectional area throughout sloshing.
+      const base=ri+t*.24;
+      let areaCorrection=0;
+      for(let j=0;j<=steps;j++){const d=t*(radii[j]-mean);areaCorrection+=d*d*(j===0||j===steps?.5:1);}
+      areaCorrection/=steps;
+      const center=Math.sqrt(Math.max(0,base*base-areaCorrection));
+      return radii.map((d,j)=>({angle:a+span*j/steps,r:Math.max(ri+t*.07,Math.min(ro-t*.20,center+t*(d-mean)))}));
+    }
     function cpWaterInternalFlow(chart,ctx,index,x,y,ri,ro,a,b,startAngle,seconds,now,color,full){
       const t=ro-ri,span=b-a,mid=(ri+ro)/2;
       if(t<2||span<=0)return;
       const rgb=color.slice(1).match(/../g)?.map(v=>parseInt(v,16));if(!rgb||rgb.length!==3)return;
       const tint=rgb.map((v,j)=>Math.round(v*.65+[9,47,91][j]*.35)).join(',');
-      const count=Math.max(1,Math.min(9,Math.ceil(span*1.45)));
+      const count=Math.max(1,Math.min(7,Math.ceil(span*1.15)));
       function cloud(angle,cross,length,width,strength,bright){
         const r=ri+t*cross,px=x+r*Math.cos(angle),py=y+r*Math.sin(angle);
         ctx.save();ctx.translate(px,py);ctx.rotate(angle+Math.PI/2);
@@ -3712,8 +3745,8 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         const v=((phase-seconds*.047+index*.19+.37)%1+1)%1;
         const strength=Math.sin(Math.PI*u),strength2=Math.sin(Math.PI*v);
         const theta=a+span*u,theta2=a+span*v;
-        cloud(theta,.48+.15*Math.sin(theta*5-seconds*1.6),Math.min(t*1.55,Math.max(2,span*mid*.30)),t*.38,(.43+.10*Math.sin(seconds*1.7+k))*strength,false);
-        cloud(theta2,.49+.17*Math.sin(theta2*7+seconds*1.25),Math.min(t*1.05,Math.max(2,span*mid*.25)),t*.34,.68*strength2,true);
+        cloud(theta,.62+.11*Math.sin(theta*5-seconds*1.6),Math.min(t*1.65,Math.max(2,span*mid*.30)),t*.35,(.30+.08*Math.sin(seconds*1.7+k))*strength,false);
+        cloud(theta2,.62+.14*Math.sin(theta2*7+seconds*1.25),Math.min(t*1.20,Math.max(2,span*mid*.25)),t*.28,.48*strength2,true);
       }
       // Touch-generated paired pressure fronts propagate inside the chamber and dissipate.
       for(const w of chart._cpWaterImpulses||[]){
@@ -3764,7 +3797,27 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         ctx.lineTo(...P(ro-corner,a));ctx.quadraticCurveTo(...P(ro,a),...P(ro,a+ao));
       }
       ctx.closePath();ctx.clip();
-      // The chamber retains its original clear optical material.
+      // Save the chamber contour, then paint an air gap and a moving liquid body.
+      const shell=new Path2D();
+      if(full){shell.arc(x,y,ro,a,b);shell.arc(x,y,ri,b,a,true);shell.closePath();}
+      else{
+        shell.moveTo(...P(ro,a+ao));shell.arc(x,y,ro,a+ao,b-ao);
+        shell.quadraticCurveTo(...P(ro,b),...P(ro-corner,b));shell.lineTo(...P(ri+corner,b));
+        shell.quadraticCurveTo(...P(ri,b),...P(ri,b-ai));shell.arc(x,y,ri,b-ai,a+ai,true);
+        shell.quadraticCurveTo(...P(ri,a),...P(ri+corner,a));shell.lineTo(...P(ro-corner,a));
+        shell.quadraticCurveTo(...P(ro,a),...P(ro,a+ao));shell.closePath();
+      }
+      const glass=ctx.createRadialGradient(x,y,ri,x,y,ro);
+      glass.addColorStop(0,hexToRGBA(color,.34));glass.addColorStop(.10,'#ffffffb8');
+      glass.addColorStop(.25,hexToRGBA(color,.10));glass.addColorStop(.70,hexToRGBA(color,.045));
+      glass.addColorStop(.93,'#ffffffca');glass.addColorStop(1,hexToRGBA(color,.38));
+      ctx.fillStyle=glass;ctx.fill(shell);
+      const surface=cpWaterSloshSurface(chart,index,ri,ro,a,b,startAngle,seconds,now,full);
+      const liquid=new Path2D();
+      liquid.moveTo(...P(surface[0].r,surface[0].angle));
+      for(const p of surface.slice(1))liquid.lineTo(...P(p.r,p.angle));
+      liquid.arc(x,y,ro,b,a,true);liquid.closePath();
+      ctx.save();ctx.clip(liquid);
       const texture=cpPureWaterTexture(chart,arc,color);
       if(texture){
         const scale=ro/texture.ro,extent=texture.canvas.width*scale;
@@ -3774,9 +3827,25 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         g.addColorStop(0,hexToRGBA(color,.65));g.addColorStop(.12,'#ffffffd9');g.addColorStop(.48,hexToRGBA(color,.73));g.addColorStop(.82,hexToRGBA(color,.78));g.addColorStop(.95,'#ffffffd9');g.addColorStop(1,hexToRGBA(color,.65));
         ctx.fillStyle=g;ctx.fillRect(x-ro,y-ro,ro*2,ro*2);
       }
-      // Paint the stable contour before internal effects change the current path.
-      ctx.strokeStyle=hexToRGBA(color,.70);ctx.lineWidth=1.3;ctx.stroke();
       if(moving)cpWaterInternalFlow(chart,ctx,index,x,y,ri,ro,a,b,startAngle,seconds,now,color,full);
+      // Sparse suspended microbubbles, confined to liquid and scaled to small segments.
+      if(t>12&&span>.35){
+        const count=Math.min(4,Math.floor(span*1.5));
+        for(let k=0;k<count;k++){
+          const u=(.21+k*.31+seconds*.038)%1,v=a+span*u;
+          const rr=ri+t*(.49+.19*Math.sin(k*2.6+seconds*.7));
+          const [px,py]=P(rr,v),rad=Math.min(2.2,t*.07)*(0.65+.35*Math.sin(k+1));
+          ctx.beginPath();ctx.arc(px,py,rad,0,Math.PI*2);ctx.strokeStyle='rgba(220,249,255,.65)';ctx.lineWidth=.65;ctx.stroke();
+        }
+      }
+      ctx.restore();
+      // One physical-looking water-air interface, rather than decorative ripple stripes.
+      ctx.beginPath();
+      surface.forEach((p,j)=>{const pt=P(p.r,p.angle);if(j===0)ctx.moveTo(...pt);else ctx.lineTo(...pt);});
+      ctx.strokeStyle=hexToRGBA(color,.65);ctx.lineWidth=Math.max(.9,t*.085);ctx.stroke();
+      ctx.strokeStyle='rgba(235,252,255,.90)';ctx.lineWidth=Math.max(.65,t*.035);ctx.stroke();
+      ctx.strokeStyle=hexToRGBA(color,.62);ctx.lineWidth=1.25;ctx.stroke(shell);
+      ctx.strokeStyle='rgba(255,255,255,.80)';ctx.lineWidth=.65;ctx.stroke(shell);
       const ripple=chart._cpWaterRipple;
       if(ripple?.index===index&&ripple.amplitude>0){
         const angle=a+(b-a)*ripple.position,spread=Math.min((b-a)*.24,.22),lo=Math.max(a,angle-spread),hi=Math.min(b,angle+spread);
