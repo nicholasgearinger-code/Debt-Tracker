@@ -3983,6 +3983,140 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       lens.style.transform='translate3d('+left+'px,'+top+'px,0)';
       lens.classList.add('is-visible');
     }
+
+    // Deep Ocean 3D foundation: analytic rounded chamber cross-section rendered
+    // on a shared offscreen GPU surface. Chart.js keeps the geometry and hit testing.
+    let cpOcean3DGPU=null,cpOcean3DDisabled=false;
+    function cpOcean3DCreate(){
+      if(cpOcean3DDisabled)return null;
+      if(cpOcean3DGPU)return cpOcean3DGPU;
+      try{
+        const canvas=document.createElement('canvas');
+        const gl=canvas.getContext('webgl',{alpha:true,antialias:false,premultipliedAlpha:false,preserveDrawingBuffer:true,depth:false,stencil:false});
+        if(!gl)throw Error('WebGL unavailable');
+        const vertex=`
+          attribute vec2 aPosition;
+          void main(){gl_Position=vec4(aPosition,0.,1.);}
+        `;
+        const fragment=`
+          precision mediump float;
+          uniform vec2 uSize;
+          uniform vec4 uShape;
+          uniform vec3 uColor;
+          uniform float uTime,uFill,uImpulse,uOrigin;
+          const float TAU=6.2831853;
+          float wrap(float a){return mod(a+TAU,TAU);}
+          vec3 environment(vec3 d){
+            float panel=pow(max(0.,dot(d,normalize(vec3(-.5,-.65,.7)))),18.);
+            float strip=pow(max(0.,dot(d,normalize(vec3(.65,.25,.75)))),42.);
+            return mix(vec3(.12,.32,.56),vec3(.84,.95,1.),smoothstep(-.65,.8,-d.y)) + vec3(1.,.98,.94)*panel*.75+vec3(.55,.83,1.)*strip;
+          }
+          void main(){
+            vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y)-uSize*.5;
+            float radius=uShape.x,halfW=uShape.y,start=uShape.z,span=uShape.w;
+            float len=length(p),angle=atan(p.y,p.x),theta=wrap(angle-start);
+            bool full=span>TAU-.001;
+            float endDist=full?1000.:min(theta,span-theta)*radius;
+            if(!full && theta>span){gl_FragColor=vec4(0.);return;}
+            float q=len-radius;
+            // Rounded rectangular chamber footprint; curved front is an analytic torus.
+            float roundness=min(halfW*.33,span*radius*.20);
+            vec2 edge=vec2(abs(q)-halfW+roundness,roundness-endDist);
+            float sdf=length(max(edge,0.))+min(max(edge.x,edge.y),0.)-roundness;
+            float coverage=1.-smoothstep(-.7,.7,sdf);
+            if(coverage<=0.){gl_FragColor=vec4(0.);return;}
+            float u=clamp(q/halfW,-.999,.999);
+            float z=sqrt(max(.001,1.-u*u));
+            vec2 radial=p/max(len,.001);
+            vec3 normal=normalize(vec3(radial*u,z));
+            vec3 view=vec3(0.,0.,1.);
+            vec3 reflected=reflect(-view,normal);
+            vec3 refracted=refract(-view,normal,1./1.333);
+            float fresnel=.025+.975*pow(1.-z,5.);
+            float t=theta/max(span,.001);
+            float wave=.10*sin(angle*5.-uTime*1.5)+.055*sin(angle*11.+uTime*1.2);
+            float d=abs(theta-uOrigin);
+            if(full)d=min(d,TAU-d);
+            wave+=uImpulse*.23*sin(d*13.-uTime*8.)*exp(-d*1.4);
+            float surface=-.56+wave;
+            float wet=smoothstep(surface-.045,surface+.045,u);
+            float thickness=2.*z;
+            vec3 base=clamp(uColor,vec3(.06),vec3(.98));
+            vec3 absorption=(1.-base)*2.1;
+            vec3 transmission=exp(-absorption*thickness*.8);
+            vec3 env=environment(refracted);
+            vec3 water=env*transmission*base*.66+base*.25;
+            float light=max(0.,dot(normal,normalize(vec3(-.4,-.55,.85))));
+            float spec=pow(max(0.,dot(normal,normalize(vec3(-.25,-.4,.88)))),48.);
+            float caustic=pow(max(0.,sin(angle*9.+u*12.+sin(angle*5.-uTime*.8)*2.)),12.)*pow(z,.65);
+            water*=.60+.40*light;
+            water+=vec3(.16,.55,.78)*caustic*.40;
+            vec3 air=mix(vec3(.81,.91,.98),env,.32);
+            vec3 col=mix(air,water,wet);
+            col=mix(col,environment(reflected),clamp(fresnel*.88,0.,1.));
+            col+=vec3(.78,.94,1.)*spec*.55;
+            float rim=exp(-pow((abs(u)-.94)*29.,2.));
+            float meniscus=exp(-pow((u-surface)*48.,2.));
+            col+=vec3(.57,.84,.98)*rim*.65+vec3(.58,.86,1.)*meniscus*.60;
+            float alpha=mix(.28,.94,wet)+rim*.32+fresnel*.20+meniscus*.25;
+            gl_FragColor=vec4(clamp(col,0.,1.),coverage*min(.99,alpha)*uFill);
+          }
+        `;
+        function shader(type,source){
+          const sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);
+          if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){const msg=gl.getShaderInfoLog(sh);gl.deleteShader(sh);throw Error(msg);}
+          return sh;
+        }
+        const vs=shader(gl.VERTEX_SHADER,vertex),fs=shader(gl.FRAGMENT_SHADER,fragment);
+        const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
+        gl.deleteShader(vs);gl.deleteShader(fs);
+        if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+        const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uImpulse','uOrigin'])loc[name]=gl.getUniformLocation(program,name);
+        const position=gl.getAttribLocation(program,'aPosition');
+        canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();cpOcean3DDisabled=true;cpOcean3DGPU=null;});
+        cpOcean3DGPU={canvas,gl,program,buffer,position,loc};
+        return cpOcean3DGPU;
+      }catch(e){cpOcean3DDisabled=true;console.warn('ClearPath: using Canvas water fallback',e);return null;}
+    }
+    function cpOcean3DArc(chart,arc,index,ctx){
+      const {x,y,innerRadius:ri,outerRadius:ro,startAngle,endAngle}=arc;
+      const span=endAngle-startAngle,t=ro-ri,mid=(ro+ri)/2;
+      if(![x,y,ri,ro,span].every(Number.isFinite)||span<=0||t<.5||ri<0)return true;
+      const gpu=cpOcean3DCreate();if(!gpu)return false;
+      try{
+        const {gl,canvas,program,buffer,position,loc}=gpu;
+        if(gl.isContextLost())return false;
+        const bulge=chart._cpWaterBulge?.[index]||0;
+        const scale=1+Math.min(5,t*.20)*bulge/Math.max(ro,1);
+        // Shared GPU tile, capped at 1.5x CSS pixels to protect mobile fill rate.
+        const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1);
+        const extent=Math.ceil(ro*scale+3),size=Math.ceil(extent*2*dpr);
+        if(size>1024)return false;
+        if(canvas.width!==size||canvas.height!==size){canvas.width=size;canvas.height=size;}
+        const pixelScale=size/(extent*2);
+        const color=(chart.canvas.id==='debtChart'?CP_OCEAN_DEBT_COLORS:CP_OCEAN_BUDGET_COLORS);
+        const rgb=color[index%color.length].slice(1).match(/../g).map(v=>parseInt(v,16)/255);
+        const gap=span>=Math.PI*2-.0001?0:Math.min(span*.12,1.6/Math.max(mid,1));
+        const now=chart._cpWaterClock||0;
+        const motion=!cpWaterMotion.matches;
+        const waves=(chart._cpWaterImpulses||[]).filter(w=>w.index===index);
+        const w=waves[waves.length-1],age=w?Math.max(0,(now-w.time)*.001):0;
+        gl.viewport(0,0,size,size);gl.disable(gl.BLEND);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+        gl.uniform2f(loc.uSize,size,size);
+        gl.uniform4f(loc.uShape,mid*scale*pixelScale,t*.5*scale*pixelScale,startAngle+gap,Math.min(Math.PI*2,span-2*gap));
+        gl.uniform3f(loc.uColor,...rgb);
+        gl.uniform1f(loc.uTime,motion?(now*.001)%300:0);
+        gl.uniform1f(loc.uFill,1);
+        gl.uniform1f(loc.uImpulse,motion&&w?Math.exp(-age*2)*Math.min(1,age*12):0);
+        gl.uniform1f(loc.uOrigin,w?Math.max(0,w.local-gap):0);
+        gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+        ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);
+        return true;
+      }catch(e){cpOcean3DDisabled=true;cpOcean3DGPU=null;return false;}
+    }
+
     const cpPrismChartFinish={
       id:'cpPrismChartFinish',
       beforeDatasetDraw(chart,args){
@@ -3994,7 +4128,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             arc._cpOriginalDraw=arc.draw;
             arc.draw=function(ctx){
               ctx.save();ctx.globalAlpha*=cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
-              try{return cpPureWaterArc(chart,this,i,ctx);}finally{ctx.restore();}
+              try{if(!cpOcean3DArc(chart,this,i,ctx))return cpPureWaterArc(chart,this,i,ctx);}finally{ctx.restore();}
             };
           }
         });
