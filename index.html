@@ -4084,10 +4084,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float lightFold=cpOceanCausticField(floorUV*2.7+vec2(.2,-.35));
               float sector=smoothstep(-.35,.85,p.y/max(len,1.));
               float fade=sin(3.14159265*clamp(dist,0.,1.))*(1.-dist);
-              float illumination=fade*(.14+.86*lightFold)*(.15+.85*sector);
+              float illumination=fade*(.22+1.15*lightFold)*(.15+.85*sector);
               vec3 glowHue=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
-              vec3 glow=mix(glowHue,vec3(.92,1.,1.),lightFold*.68);
-              gl_FragColor=vec4(glow,clamp(illumination*.78,0.,.42)*uFill);
+              vec3 glow=mix(glowHue,vec3(.92,1.,1.),lightFold*.48);
+              gl_FragColor=vec4(glow,clamp(illumination*.92,0.,.48)*uFill);
               return;
             }
             float u=clamp(q/halfW,-.999,.999);
@@ -4125,7 +4125,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Clip the viewing ray through an inset liquid volume, not a flat wet mask.
             float cavity=clamp(-sdf/max(halfW*.075,1.),0.,1.);
             float chord=sqrt(max(0.,.91-u*u))*sqrt(cavity);
-            float tilt=.23+uMotion*.065*sin(localX*1.8-uTime*1.25)+clamp(slope*.018,-.09,.09);
+            float tilt=.30+uMotion*.095*sin(localX*1.8-uTime*1.25)+clamp(slope*.018,-.09,.09);
             float cut=clamp(plane/max(tilt,.08),-chord,chord);
             float thickness=max(0.,chord+cut);
             float wet=smoothstep(0.,.12,thickness)*cavity;
@@ -4156,17 +4156,18 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float surfaceGlint=pow(max(0.,dot(reflect(-view,surfaceNormal),normalize(vec3(-.3,.8,.55)))),18.);
             water=mix(water,env*transmission+brightTint*.24,surfaceBand*.48);
             water+=vec3(.78,.95,1.)*surfaceGlint*surfaceBand*.36;
+            float opticalArc=.35+.65*pow(.5+.5*cos(angle*3.0-.75),2.);
             float focused=exp(-pow(abs((u+.70)*5.4),2.));
-            water+=brightTint*focused*(.20+.52*max(0.,radial.y));
-            water+=brightTint*exp(-pow(abs((u-.76)*7.),2.))*.34;
+            water+=brightTint*focused*(.12+.30*max(0.,radial.y))*opticalArc;
+            water+=brightTint*exp(-pow(abs((u-.76)*7.),2.))*.19;
             float depthShade=.83+.17*smoothstep(-.8,.8,radial.y*u);
             water*=depthShade;
             float innerBounce=exp(-pow(abs((u+.65)*5.),2.))*(.25+.75*max(0.,radial.y));
             vec3 lensTint=mix(brightTint,vec3(1.),.28);
-            water+=lensTint*innerBounce*.70;
+            water+=lensTint*innerBounce*(.23+.26*opticalArc);
             // Broad transmitted light is concentrated by the rounded chamber floor.
             float bottomLens=exp(-pow(abs((u-.48)*2.5),2.))*smoothstep(-.35,.8,radial.y);
-            water+=lensTint*bottomLens*.46;
+            water+=lensTint*bottomLens*(.12+.25*opticalArc);
             float light=max(0.,dot(normal,normalize(vec3(-.4,-.55,.85))));
             float spec=pow(max(0.,dot(normal,normalize(vec3(-.25,-.4,.88)))),65.);
             float spec2=pow(max(0.,dot(normal,normalize(vec3(.60,.40,.78)))),38.);
@@ -4180,15 +4181,22 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float localFold=opticalFocus*(.12+.88*focus)*pow(z,.4);
             water+=mix(brightTint,vec3(1.),.44)*localFold*.48;
             // A broad refracted wave fold near the lower rim, not a repeating stripe.
-            float foldCenter=.30+.28*sin(angle*3.4+clock*.65)+.10*sin(angle*7.-clock*.8);
+            // Curved optical wave sheets with distinct front and back lips and a darker trough.
+            // Local envelopes avoid the appearance of a continuous neon stripe.
+            float foldPhase=angle*4.7+clock*.62;
+            float foldCenter=.20+.40*sin(foldPhase)+.12*sin(angle*9.-clock*.7);
             float foldDistance=u-foldCenter;
-            float foldGate=smoothstep(.12,.72,radial.y)*smoothstep(.12,.58,thickness);
-            float foldLight=exp(-foldDistance*foldDistance*125.)*foldGate;
-            water+=lensTint*exp(-foldDistance*foldDistance*12.)*foldGate*.27;
-            water+=mix(brightTint,vec3(1.),.72)*foldLight*.58;
+            float packet=pow(.5+.5*cos(angle*4.2-clock*.24+.8),3.);
+            float foldGate=smoothstep(-.15,.65,radial.y)*smoothstep(.12,.58,thickness)*packet;
+            float foldLight=exp(-foldDistance*foldDistance*260.)*foldGate;
+            float foldBack=exp(-pow(abs(foldDistance+.16+.06*cos(foldPhase))*13.,2.))*foldGate;
+            float trough=exp(-pow(abs(foldDistance-.12)*7.,2.))*foldGate;
+            water*=1.-trough*.24;
+            water+=lensTint*exp(-foldDistance*foldDistance*18.)*foldGate*.31;
+            water+=mix(brightTint,vec3(1.),.76)*(foldLight*.84+foldBack*.36);
             // Refractive lens concentration near the water-air boundary.
             float surfaceFocus=exp(-pow(abs((plane-.12)*8.),2.))*(.45+.55*sin(localX*4.8-uTime*1.6*uMotion)*sin(localX*4.8-uTime*1.6*uMotion));
-            water+=mix(brightTint,vec3(.80,1.,1.),.50)*surfaceFocus*.62;
+            water+=mix(brightTint,vec3(.80,1.,1.),.50)*surfaceFocus*.29;
             // The clear headspace is almost transparent, not a painted pale inner band.
             vec3 air=mix(vec3(.93,.98,1.),env,.17);
             vec3 col=mix(air,water,wet);
@@ -4202,18 +4210,20 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float rearMeniscus=exp(-backPlane*backPlane*620.)*cavity;
             float waveLip=exp(-pow(abs(frontPlane-.075)*20.,2.))*cavity;
             float surfaceLight=pow(max(0.,dot(waterNormal,normalize(vec3(-.28,-.48,.84)))),24.);
-            col+=vec3(.30,.58,.75)*meniscus*(.35+.65*surfaceLight);
+            col+=mix(base,vec3(.65,.85,1.),.25)*meniscus*(.12+.38*surfaceLight);
             float crestSpark=pow(clamp(.5+.5*cos(phaseA+.6*sin(phaseB)),0.,1.),5.);
-            col+=vec3(.76,.94,1.)*rim*.58+mix(brightTint,vec3(.92,1.,1.),.78)*meniscus*(.54+.44*crestSpark);
+            col+=vec3(.76,.94,1.)*rim*.42+mix(brightTint,vec3(.92,1.,1.),.78)*meniscus*(.34+.66*crestSpark);
             col+=vec3(.85,.97,1.)*surfaceBand*surfaceGlint*.20;
-            col+=mix(brightTint,vec3(.95,1.,1.),.68)*(waveLip*.28+rearMeniscus*.35);
+            col+=mix(brightTint,vec3(.95,1.,1.),.68)*(waveLip*.16+rearMeniscus*(.17+.34*crestSpark));
             col+=vec3(.72,.93,1.)*surfaceBand*.075;
             float glassSeam=exp(-pow(abs((sdf+glassWidth*.58)/.85),2.));
             col=mix(col,vec3(.96,.99,1.),shellEdge*.88);
             col=mix(col,mix(base*.48,vec3(.10,.25,.42),.22),glassSeam*.48);
             col=mix(col,mix(brightTint,vec3(1.),.68),shellInner*.76);
-            float glintGate=pow(.5+.5*sin(angle*5.3+clock*.28),12.);
-            col+=vec3(.94,.99,1.)*glintGate*(shellInner*.55+foldLight*.45);
+            float glintGate=pow(.5+.5*sin(angle*5.3+clock*.28),22.);
+            float glintCore=pow(.5+.5*sin(angle*5.3+clock*.28),70.);
+            col+=vec3(.94,.99,1.)*glintGate*(shellInner*.46+foldLight*.80);
+            col+=vec3(1.)*glintCore*(shellInner*.30+foldLight*.65);
             // Sparse tiny refractive bubble rims, confined to wet regions.
             vec2 fluidUV=p/max(halfW,1.);
             vec2 drift=vec2(.085*sin(clock*.65+fluidUV.y*1.6)+.045*sin(phaseA),clock*.085+.035*cos(fluidUV.x*2.+clock*.7))*uMotion;
@@ -4226,8 +4236,17 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float submerged=smoothstep(.035,.14,frontPlane)*cavity;
             float bubble=exp(-pow(abs(bd-br)*85.,2.))*step(.83,bh.y)*submerged;
             float bubbleCore=exp(-pow(bd/max(br,.001),2.)*3.)*step(.83,bh.y)*submerged;
-            col=mix(col,col*.68,bubbleCore*.48);
-            col+=mix(brightTint,vec3(.88,1.,1.),.74)*bubble*.82;
+            vec2 bubbleXY=bubbleOffset/max(br,.001);
+            float bubbleZ=sqrt(max(0.,1.-dot(bubbleXY,bubbleXY)));
+            vec3 bubbleN=normalize(vec3(bubbleXY,bubbleZ+.001));
+            float sphereMask=(1.-smoothstep(.88,1.04,length(bubbleXY)))*step(.83,bh.y)*submerged;
+            vec3 bubbleRay=refract(-view,bubbleN,1.333);
+            vec3 bubbleEnv=environment(reflect(-view,bubbleN));
+            float bubbleFresnel=.035+.965*pow(1.-bubbleZ,4.);
+            vec3 bubbleColor=mix(col*.72+brightTint*.13,bubbleEnv,.15+.55*bubbleFresnel);
+            bubbleColor+=brightTint*.16*max(0.,bubbleRay.y);
+            col=mix(col,bubbleColor,sphereMask*.80);
+            col+=mix(brightTint,vec3(.88,1.,1.),.74)*bubble*.52;
             float bubbleHighlight=exp(-dot(bubbleOffset+vec2(br*.36,br*.42),bubbleOffset+vec2(br*.36,br*.42))/max(br*br*.10,.00001))*step(.83,bh.y)*submerged;
             col+=vec3(.96,1.,1.)*bubbleHighlight*.88;
             float alpha=mix(.055,.94,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.44+fresnel*.20+meniscus*.38+spec*.26+bubble*.17+shellEdge*.65+shellInner*.30+cpOceanStudioLight(reflected)*.35;
