@@ -4363,7 +4363,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         void main(){
           vec2 p=gl_PointCoord*2.-1.;
           float d=dot(p,p);
-          vec3 e=exp(-d*4.5)*(1.-smoothstep(.65,1.,d))*energy*.095;
+          vec3 e=exp(-d*3.5)*(1.-smoothstep(.70,1.,d))*energy*.081;
           gl_FragColor=vec4(e,0.);
         }`;
       const quadVS='attribute vec2 aPosition;varying mediump vec2 uv;void main(){uv=aPosition*.5+.5;gl_Position=vec4(aPosition,0.,1.);}';
@@ -4379,14 +4379,18 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform vec2 arcRange;
         uniform float timePhase;
         void main(){
-          vec3 core=texture2D(rays,uv).rgb;
-          vec3 soft=vec3(0.);
-          for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-            soft+=texture2D(rays,uv+vec2(float(i),float(j))*texel*2.).rgb;
+          // Normalized Gaussian reconstruction of the sampled irradiance field.
+          // Wider support suppresses isolated photon speckles without adding light.
+          vec3 core=vec3(0.);
+          float weightSum=0.;
+          for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){
+            vec2 offset=vec2(float(i),float(j));
+            float weight=exp(-dot(offset,offset)*.42);
+            core+=texture2D(rays,uv+offset*texel*1.35).rgb*weight;
+            weightSum+=weight;
           }
-          soft/=9.;
-          // Resolve only accumulated transmitted radiance, with a small optical PSF.
-          vec3 irradiance=(core*.92+soft*.08)*3.4;
+          core/=weightSum;
+          vec3 irradiance=core*3.4;
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -4397,7 +4401,35 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 light=irradiance/max(peak,.0001);
           // Bright incident irradiance approaches the display white point.
           light=mix(light,vec3(1.),smoothstep(.8,2.4,peak));
-          gl_FragColor=vec4(light,(1.-exp(-peak))*fade*mask);
+          // Estimate translucent contact occlusion using the projected
+          // chamber footprint and the two studio emitters' directions.
+          // This is a local receiver approximation, not opaque AO.
+          float radius=receiverRing.x-h;
+          vec3 shadowRGB=vec3(0.);
+          float shadowAlpha=0.;
+          for(int k=0;k<2;k++){
+            vec2 shift=k==0?vec2(.38,.63)*h*.58:vec2(-.68,-.32)*h*.58;
+            vec2 q=p-shift;
+            float qa=atan(q.y,q.x);
+            float mid=arcRange.x+arcRange.y*.5;
+            float delta=abs(atan(sin(qa-mid),cos(qa-mid)));
+            float arcDistance=max(0.,delta-arcRange.y*.5)*radius;
+            float radialDistance=abs(length(q)-radius);
+            float dist=length(vec2(max(0.,radialDistance-h*.86),arcDistance));
+            float coverage=exp(-dist*dist/max(h*h*.20,.001));
+            float chord=sqrt(max(0.,1.-pow(radialDistance/max(h,1.),2.)));
+            vec3 transmission=exp(log(clamp(color,vec3(.08),vec3(.98)))*chord*.75);
+            float opacity=coverage*(.055+.12*(1.-dot(transmission,vec3(.2126,.7152,.0722))));
+            opacity*=smoothstep(receiverRing.x-h*2.2,receiverRing.x-h*1.45,length(p));
+            shadowRGB+=mix(vec3(.23,.35,.50),transmission*.58,.40)*opacity;
+            shadowAlpha+=opacity;
+          }
+          shadowAlpha=min(shadowAlpha,.30)*fade;
+          vec3 shadowColor=shadowRGB/max(shadowAlpha/max(fade,.0001),.0001);
+          float causticAlpha=(1.-exp(-peak))*fade*mask;
+          float alpha=causticAlpha+shadowAlpha*(1.-causticAlpha);
+          vec3 composite=(light*causticAlpha+shadowColor*shadowAlpha*(1.-causticAlpha))/max(alpha,.0001);
+          gl_FragColor=vec4(composite,alpha);
         }`;
       function link(v,f){
         const vs=shader(gl.VERTEX_SHADER,v),fs=shader(gl.FRAGMENT_SHADER,f),p=gl.createProgram();
@@ -4437,7 +4469,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.bindTexture(gl.TEXTURE_2D,null);gl.disable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.disableVertexAttribArray(gpu.position);gl.disableVertexAttribArray(gpu.meshPosition);gl.disableVertexAttribArray(gpu.meshNormal);
         gl.useProgram(c.trace);gl.bindBuffer(gl.ARRAY_BUFFER,c.samples);gl.enableVertexAttribArray(c.tracePos);gl.vertexAttribPointer(c.tracePos,4,gl.FLOAT,false,0,0);
-        gl.uniform4f(c.t.shape,radius,h,start,span);gl.uniform2f(c.t.tile,extent,5.5);gl.uniform2f(c.t.clock,time,motion?1:0);gl.uniform1f(c.t.level,level*scale);gl.uniform3f(c.t.dye,...rgb);
+        gl.uniform4f(c.t.shape,radius,h,start,span);gl.uniform2f(c.t.tile,extent,6.5);gl.uniform2f(c.t.clock,time,motion?1:0);gl.uniform1f(c.t.level,level*scale);gl.uniform3f(c.t.dye,...rgb);
         gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
         // Normalize sample density by chamber arc area so adaptive tessellation
         // does not arbitrarily change the energy deposited on the receiver.
@@ -4534,7 +4566,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float front=dot(d,axis);
             vec2 uv=vec2(dot(d,right),dot(d,vertical))/max(front,.05);
             vec2 edge=abs(uv)-halfSize;
-            return (1.-smoothstep(-.025,.035,max(edge.x,edge.y)))*smoothstep(.02,.12,front);
+            return (1.-smoothstep(-.045,.075,max(edge.x,edge.y)))*smoothstep(.02,.12,front);
           }
           vec3 environment(vec3 direction){
             vec3 d=normalize(direction+vec3(.000001));
@@ -4857,6 +4889,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 water=mix(dyeLight*1.10,base*.21,opticalDepth);
             water+=beamTrans*(.10+.29*upperLight+.36*lowerLight);
             water+=env*beamTrans*(.10+.26*lowerLight+.20*upperLight);
+            // One diffuse receiver-bounce approximation: irradiance reflected
+            // by the pale card returns through the lower dielectric wall.
+            vec3 receiverAlbedo=vec3(.70,.82,.91);
+            float receiverVisibility=.5+.5*abs(normal.z);
+            float bounceF=cpDielectric(abs(ray.z),1.333/1.46);
+            vec3 bounceRadiance=environment(vec3(.08,.78,-.62))*receiverAlbedo*.16;
+            water+=bounceRadiance*beamTrans*(1.-bounceF)*receiverVisibility*(.22+.78*lowerLight);
             water+=mix(base,vec3(.82,.98,1.),.22)*(upperLight*.26+lowerLight*.34);
             // A broad directional shadow provides depth without muddying the hue.
             float coreShade=exp(-opticalU*opticalU*3.5)*smoothstep(.45,1.6,thickness);
