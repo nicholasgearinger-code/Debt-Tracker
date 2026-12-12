@@ -4229,15 +4229,23 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     }
     // 14.6: forward GPU ray splats on a quarter-resolution receiver.
     // Trace a local elliptical dielectric cross-section (not a full scene tracer).
+    // Shared distant rectangular studio emitters. Axis, angular half-size,
+    // and linear RGB radiance are identical for reflected and transmitted paths.
+    const CP_OCEAN_AREA_LIGHTS=[
+      {axis:[-.38,-.63,.69],half:[.48,.12],radiance:[2.04,1.9992,1.8972]},
+      {axis:[.68,.32,.66],half:[.075,.54],radiance:[1.6409,2.4479,2.69]}
+    ];
     function cpOceanRayCaustics(gl,shader){
       const vsSrc=`
         precision highp float;
-        attribute vec2 sampleUV;
+        attribute vec4 sampleUV;
         uniform vec4 shape;
         uniform vec2 tile,clock;
         uniform float level;
-        uniform vec3 source;
+        uniform vec3 sourceAxis,sourceRadiance;
+        uniform vec2 sourceHalf;
         uniform vec3 dye;
+        uniform float sampleWeight;
         varying mediump vec3 energy;
         float fresnelT(vec3 I,vec3 N,float eta){
           float c=clamp(-dot(I,N),0.,1.);float s2=eta*eta*(1.-c*c);
@@ -4269,9 +4277,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float z=sqrt(max(.001,1.-u*u));
           vec3 p0=vec3(radial*u,outerAxes.y*z);
           vec3 n0=ellipseNormal(p0,outerAxes,radial);
-          vec3 incident=normalize(vec3(source.xy,-1.));
-          float aperture=.035*sin(sampleUV.x*173.+sampleUV.y*89.);
-          incident=normalize(incident+vec3(aperture,.6*aperture,0.));
+          // Uniformly sample the emitter's tangent-plane rectangle. The
+          // solid-angle Jacobian converts plane density to angular irradiance.
+          vec3 axis=normalize(sourceAxis);
+          vec3 right=normalize(cross(vec3(0.,1.,0.),axis));
+          vec3 up=normalize(cross(axis,right));
+          vec2 aperture=(sampleUV.zw*2.-1.)*sourceHalf;
+          vec3 lightVector=axis+right*aperture.x+up*aperture.y;
+          float lengthSquared=dot(lightVector,lightVector);
+          vec3 incident=-normalize(lightVector);
+          float solidAngleWeight=4.*sourceHalf.x*sourceHalf.y/pow(lengthSquared,1.5);
           float incidence=max(0.,-dot(incident,n0));
           energy=vec3(0.);
           gl_Position=vec4(3.,3.,0.,1.);
@@ -4330,7 +4345,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec2 hit=exitP.xy+outRay.xy*t;
           vec3 pigment=dye/max(max(dye.r,dye.g),max(dye.b,.01));
           vec3 sigma=-log(clamp(pigment,vec3(.035),vec3(.98)))*.72;
-          energy=source.z*incidence*throughput*exp(-sigma*waterLength);
+          energy=sourceRadiance*solidAngleWeight*sampleWeight*incidence*throughput*exp(-sigma*waterLength);
           float edge=min(tile.x-abs(hit.x),tile.x-abs(hit.y));
           float outward=length(hit)-(radius+h);
           // Reject center-directed and distant rays before accumulation.
@@ -4394,7 +4409,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const trace=link(vsSrc,fsSrc),resolve=link(quadVS,quadFS);
         const locations=(p,names)=>Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(p,n)]));
         const samples=gl.createBuffer(),tex=gl.createTexture(),fb=gl.createFramebuffer();
-        return {trace,resolve,samples,tex,fb,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','source','dye']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase'])};
+        return {trace,resolve,samples,tex,fb,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','dye']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase'])};
       }catch(e){return null;}
     }
     function cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,start,span,time,motion,level){
@@ -4414,19 +4429,22 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         const rows=Math.max(12,Math.min(144,Math.ceil(radius*span*1.5))),cols=32,key=rows+':'+cols;
         if(c.key!==key){
-          const data=new Float32Array(rows*cols*2);
-          let k=0;for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){const hash=(v)=>{const n=Math.sin(v*127.1+311.7)*43758.5453;return n-Math.floor(n);};const id=i*cols+j;data[k++]=(i+.15+.70*hash(id+1))/rows;data[k++]=(j+.15+.70*hash(id+913))/cols;}
+          const data=new Float32Array(rows*cols*4);
+          let k=0;for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){const hash=(v)=>{const n=Math.sin(v*127.1+311.7)*43758.5453;return n-Math.floor(n);};const id=i*cols+j;data[k++]=(i+.15+.70*hash(id+1))/rows;data[k++]=(j+.15+.70*hash(id+913))/cols;data[k++]=((j+3*i)%cols+.15+.70*hash(id+1721))/cols;data[k++]=((i+5*j)%rows+.15+.70*hash(id+3791))/rows;}
           gl.bindBuffer(gl.ARRAY_BUFFER,c.samples);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);c.count=rows*cols;c.key=key;
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER,c.fb);gl.viewport(0,0,n,n);
         gl.bindTexture(gl.TEXTURE_2D,null);gl.disable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.disableVertexAttribArray(gpu.position);gl.disableVertexAttribArray(gpu.meshPosition);gl.disableVertexAttribArray(gpu.meshNormal);
-        gl.useProgram(c.trace);gl.bindBuffer(gl.ARRAY_BUFFER,c.samples);gl.enableVertexAttribArray(c.tracePos);gl.vertexAttribPointer(c.tracePos,2,gl.FLOAT,false,0,0);
+        gl.useProgram(c.trace);gl.bindBuffer(gl.ARRAY_BUFFER,c.samples);gl.enableVertexAttribArray(c.tracePos);gl.vertexAttribPointer(c.tracePos,4,gl.FLOAT,false,0,0);
         gl.uniform4f(c.t.shape,radius,h,start,span);gl.uniform2f(c.t.tile,extent,5.5);gl.uniform2f(c.t.clock,time,motion?1:0);gl.uniform1f(c.t.level,level*scale);gl.uniform3f(c.t.dye,...rgb);
         gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
-        // Three asymmetric studio sources spread light onto the visible receiver.
-        for(const light of [[.38/.69,.63/.69,1.12],[-.68/.66,-.32/.66,.78]]){
-          gl.uniform3f(c.t.source,...light);gl.drawArrays(gl.POINTS,0,c.count);
+        // Normalize sample density by chamber arc area so adaptive tessellation
+        // does not arbitrarily change the energy deposited on the receiver.
+        gl.uniform1f(c.t.sampleWeight,Math.min(1.6,Math.max(.35,(radius*span*32)/Math.max(c.count,1))));
+        for(const light of CP_OCEAN_AREA_LIGHTS){
+          gl.uniform3f(c.t.sourceAxis,...light.axis);gl.uniform2f(c.t.sourceHalf,...light.half);
+          gl.uniform3f(c.t.sourceRadiance,...light.radiance);gl.drawArrays(gl.POINTS,0,c.count);
         }
         gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);
@@ -4507,12 +4525,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           const float TAU=6.2831853;
           float wrap(float a){return mod(a+TAU,TAU);}
           // Analytic studio environment: broad softbox plus narrow luminous strips.
-          float cpOceanStudioLight(vec3 d){
-            vec3 l=normalize(vec3(-.36,-.62,.70));
-            float strip=exp(-pow(abs((d.x-l.x)*5.),2.)-pow(abs((d.y-l.y)*13.),2.));
-            float bounce=exp(-pow(abs((d.x-.40)*3.),2.)-pow(abs((d.y-.54)*9.),2.));
-            return strip*.85+bounce*.65;
-          }
+          float cpOceanStudioLight(vec3 d);
           // Directional studio environment with rectangular sources and dark flags.
           // Values above one represent radiance; output conversion is downstream.
           float cpStudioPanel(vec3 d,vec3 axis,vec3 up,vec2 halfSize){
@@ -4532,6 +4545,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 ambient=mix(vec3(.055,.12,.25),vec3(.68,.86,1.),smoothstep(-.60,.72,-d.y));
             ambient*=1.-flag*.58;
             return ambient+vec3(1.,.98,.93)*key*2.04+vec3(.61,.91,1.)*rim*2.69+vec3(.75,.94,1.)*floor*.76;
+          }
+          float cpOceanStudioLight(vec3 direction){
+            vec3 d=normalize(direction+vec3(.000001));
+            float key=cpStudioPanel(d,normalize(vec3(-.38,-.63,.69)),vec3(0.,1.,0.),vec2(.48,.12));
+            float rim=cpStudioPanel(d,normalize(vec3(.68,.32,.66)),vec3(0.,1.,0.),vec2(.075,.54));
+            return key*2.04+rim*2.69;
           }
           // Shared lens focus positions: both the glass and receiver use these
           // same angular sources, so their highlights move together.
