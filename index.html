@@ -4143,7 +4143,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       vec3 cpDisplay(vec3 c){
         c=max(c,vec3(0.))*1.04;
         float peak=max(c.r,max(c.g,c.b));
-        float knee=.68;
+        float knee=.82;
         float mapped=peak<=knee?peak:knee+(1.-knee)*(1.-exp(-(peak-knee)/(1.-knee)));
         c*=mapped/max(peak,.00001);
         return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));
@@ -4246,8 +4246,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     // Shared distant rectangular studio emitters. Axis, angular half-size,
     // and linear RGB radiance are identical for reflected and transmitted paths.
     const CP_OCEAN_AREA_LIGHTS=[
-      {axis:[-.38,-.63,.69],half:[.48,.12],radiance:[2.04,1.9992,1.8972]},
-      {axis:[.68,.32,.66],half:[.075,.54],radiance:[1.6409,2.4479,2.69]}
+      {axis:[-.38,-.63,.69],half:[.48,.12],radiance:[2.65,2.597,2.4645]},
+      {axis:[.68,.32,.66],half:[.075,.54],radiance:[1.9825,2.9575,3.25]}
     ];
     function cpOceanRayCaustics(gl,shader){
       const vsSrc=`
@@ -4429,16 +4429,28 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float arcDistance=max(0.,delta-arcRange.y*.5)*radius;
             float radialDistance=abs(length(q)-radius);
             float dist=length(vec2(max(0.,radialDistance-h*.86),arcDistance));
-            float coverage=exp(-dist*dist/max(h*h*.20,.001));
+            float coverage=exp(-dist*dist/max(h*h*.14,.001));
+            float penumbra=exp(-dist*dist/max(h*h*.48,.001));
             float chord=sqrt(max(0.,1.-pow(radialDistance/max(h,1.),2.)));
             vec3 transmission=exp(log(clamp(color,vec3(.08),vec3(.98)))*chord*.75);
-            float opacity=coverage*(.055+.12*(1.-dot(transmission,vec3(.2126,.7152,.0722))));
+            float opacity=coverage*(.075+.16*(1.-dot(transmission,vec3(.2126,.7152,.0722))))+penumbra*.026;
             opacity*=smoothstep(receiverRing.x-h*2.2,receiverRing.x-h*1.45,length(p));
-            shadowRGB+=mix(vec3(.23,.35,.50),transmission*.58,.40)*opacity;
+            shadowRGB+=mix(vec3(.19,.27,.39),transmission*.52,.33)*opacity;
             shadowAlpha+=opacity;
           }
-          shadowAlpha=min(shadowAlpha,.30)*fade;
-          vec3 shadowColor=shadowRGB/max(shadowAlpha/max(fade,.0001),.0001);
+          // Tight contact component follows both physical chamber boundaries,
+          // including the inner edge, without shading the debt label.
+          float mid=arcRange.x+arcRange.y*.5;
+          float angle=atan(p.y,p.x);
+          float delta=abs(atan(sin(angle-mid),cos(angle-mid)));
+          float arcGap=max(0.,delta-arcRange.y*.5)*radius;
+          float rimDist=abs(abs(length(p)-radius)-h);
+          float contact=exp(-(rimDist*rimDist+arcGap*arcGap)/max(h*h*.055,.001));
+          float contactOpacity=contact*(.09+.09*smoothstep(-.4,.8,p.y/max(length(p),1.)));
+          shadowRGB+=mix(vec3(.16,.23,.34),color*.35,.22)*contactOpacity;
+          shadowAlpha+=contactOpacity;
+          vec3 shadowColor=shadowRGB/max(shadowAlpha,.0001);
+          shadowAlpha=min(shadowAlpha,.42)*fade;
           float causticAlpha=(1.-exp(-peak))*fade*mask;
           float alpha=causticAlpha+shadowAlpha*(1.-causticAlpha);
           vec3 composite=(light*causticAlpha+shadowColor*shadowAlpha*(1.-causticAlpha))/max(alpha,.0001);
@@ -4594,14 +4606,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float floor=cpStudioPanel(d,normalize(vec3(.08,.78,-.62)),vec3(0.,1.,0.),vec2(.60,.24));
             float flag=cpStudioPanel(d,normalize(vec3(.54,-.16,.83)),vec3(0.,1.,0.),vec2(.21,.42));
             vec3 ambient=mix(vec3(.055,.12,.25),vec3(.68,.86,1.),smoothstep(-.60,.72,-d.y));
-            ambient*=1.-flag*.58;
-            return ambient+vec3(1.,.98,.93)*key*2.04+vec3(.61,.91,1.)*rim*2.69+vec3(.75,.94,1.)*floor*.76;
+            ambient*=1.-flag*.76;
+            ambient*=.82;
+            return ambient+vec3(1.,.98,.93)*key*2.65+vec3(.61,.91,1.)*rim*3.25+vec3(.75,.94,1.)*floor*.76;
           }
           float cpOceanStudioLight(vec3 direction){
             vec3 d=normalize(direction+vec3(.000001));
             float key=cpStudioPanel(d,normalize(vec3(-.38,-.63,.69)),vec3(0.,1.,0.),vec2(.48,.12));
             float rim=cpStudioPanel(d,normalize(vec3(.68,.32,.66)),vec3(0.,1.,0.),vec2(.075,.54));
-            return key*2.04+rim*2.69;
+            return key*2.65+rim*3.25;
           }
           // Shared lens focus positions: both the glass and receiver use these
           // same angular sources, so their highlights move together.
@@ -4785,7 +4798,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               // Fresnel is applied once via the shell coverage, not twice through
               // both radiance and opacity. Source brightness is inherited from
               // the studio environment rather than an emissive bevel.
-              vec3 reflection=environment(reflected);
+              // Two normalized angular lobes approximate a polished dielectric
+              // with a small distribution of microfacet normals.
+              vec3 tangentR=normalize(cross(abs(reflected.z)>.97?vec3(0.,1.,0.):vec3(0.,0.,1.),reflected));
+              vec3 bitangentR=normalize(cross(reflected,tangentR));
+              vec3 sharp=environment(reflected);
+              vec3 broad=(environment(normalize(reflected+tangentR*.065))+environment(normalize(reflected-tangentR*.065))+environment(normalize(reflected+bitangentR*.065))+environment(normalize(reflected-bitangentR*.065)))*.25;
+              vec3 reflection=mix(sharp,broad,.16);
               float opacity=clamp(F,0.,1.);
               gl_FragColor=cpMaterialOutput(reflection,opacity*coverage*uFill);return;
             }
