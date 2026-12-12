@@ -4137,17 +4137,18 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 // and narrow Gaussian; only the lens foci contribute to bloom.
                 float softBloom=exp(-x*x*9.-y*y*14.);
                 float nearBloom=exp(-x*x*24.-y*y*36.);
-                bloomSum+=power*(.22*softBloom+.25*nearBloom);
+                bloomSum+=power*(.045*softBloom+.10*nearBloom);
               }
               float contact=exp(-dist*dist*12.)*(.06+.36*receiver);
-              float energy=(contact*.78+lightSum+bloomSum)*boundary*radialFade*canvasFade;
+              float energy=(contact*.28+lightSum*.85+bloomSum)*boundary*radialFade*canvasFade;
               vec3 hue=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
               float minHue=min(hue.r,min(hue.g,hue.b));
               hue=clamp((hue-minHue*.55)/max(1.-minHue*.55,.1),0.,1.);
               // A luminous cyan/gold wash with a white core, not dark colored blobs.
-              vec3 glow=mix(mix(hue,vec3(.72,.96,1.),.24),vec3(.99,1.,1.),clamp(hotSum*1.15+bloomSum*.28,0.,.97));
+              vec3 luminousHue=clamp(hue*1.45+vec3(.12,.24,.24),0.,1.);
+              vec3 glow=mix(luminousHue,vec3(.99,1.,1.),clamp(hotSum*1.8,0.,.98));
               // Exposure response preserves falloff instead of clipping the hot core.
-              float projectedAlpha=1.-exp(-energy*1.65);
+              float projectedAlpha=1.-exp(-energy*2.1);
               gl_FragColor=vec4(glow,min(.94,projectedAlpha)*uFill);
               return;
             }
@@ -4255,8 +4256,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float lowerLight=exp(-pow(abs((opticalU-.38)*2.4),2.))*(.12+.88*max(0.,radial.y));
             float lightPath=thickness*(.85+.32*abs(ray.x));
             vec3 beamTrans=exp(-absorption*lightPath*.62);
-            vec3 water=mix(dyeLight*.96,base*.27,opticalDepth);
-            water+=beamTrans*(.12+.28*upperLight+.30*lowerLight);
+            vec3 water=mix(dyeLight*1.08,base*.36,opticalDepth);
+            water+=beamTrans*(.12+.36*upperLight+.43*lowerLight);
             water+=mix(base,vec3(.82,.98,1.),.22)*(upperLight*.26+lowerLight*.34);
             // A broad directional shadow provides depth without muddying the hue.
             float coreShade=exp(-opticalU*opticalU*3.5)*smoothstep(.45,1.6,thickness);
@@ -4338,8 +4339,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=vec3(.87,.97,1.)*(spec*.64+spec2*.48+cpOceanStudioLight(reflected)*.42);
             float rim=exp(-pow(abs((abs(u)-.975)*65.),2.));
             float glassWidth=max(1.8,halfW*.115);
-            float shellEdge=exp(-pow(abs((sdf+.48)/.60),2.));
-            float shellInner=exp(-pow(abs((sdf+glassWidth)/.56),2.));
+            float shellEdge=exp(-pow(abs((sdf+.48)/.90),2.));
+            float shellInner=exp(-pow(abs((sdf+glassWidth)/.85),2.));
             float bevelBody=exp(-pow(abs((sdf+glassWidth*.50)/max(glassWidth*.47,1.)),2.));
             float bevelLight=.30+.70*pow(.5+.5*cos(angle+2.1),2.);
             float meniscus=exp(-frontPlane*frontPlane*1050.)*cavity;
@@ -4366,7 +4367,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
             float broadBevel=exp(-pow(abs((sdf+glassWidth)/max(1.4,halfW*.065)),2.));
             float broadFold=exp(-foldDistance*foldDistance*45.)*foldGate;
-            float highlightBloom=spreadGate*(broadBevel*.16+broadFold*.24)+surfaceBand*surfaceGlint*.14;
+            float highlightBloom=spreadGate*(broadBevel*.045+broadFold*.085)+surfaceBand*surfaceGlint*.045;
             col+=mix(brightTint,vec3(.94,.99,1.),.62)*highlightBloom;
             col+=vec3(.94,.99,1.)*peakEnergy;
             // Sparse tiny refractive bubble rims, confined to wet regions.
@@ -4399,10 +4400,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // compress excess radiance smoothly and desaturate only very bright peaks.
             float peak=max(col.r,max(col.g,col.b));
             float shoulder=max(0.,peak-.78);
-            float mappedPeak=min(peak,.78)+.22*(1.-exp(-shoulder/.22));
-            vec3 mapped=col*(mappedPeak/max(peak,.0001));
-            float whiteMix=clamp((peak-1.)*.24,0.,.30)*clamp(peakEnergy+bubbleHighlight,0.,1.);
-            mapped=mix(mapped,vec3(mappedPeak),whiteMix);
+            // Preserve the saturated transmission channels; compress only their excess.
+            vec3 mapped=clamp(col,0.,1.);
+            float whiteMix=clamp((peak-1.)*.18,0.,.22)*clamp(peakEnergy+bubbleHighlight,0.,1.);
+            mapped=mix(mapped,vec3(1.),whiteMix);
             gl_FragColor=vec4(clamp(mapped,0.,1.),coverage*min(.99,alpha)*uFill);
           }
         `;
