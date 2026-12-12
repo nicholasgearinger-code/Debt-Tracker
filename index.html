@@ -3010,6 +3010,20 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
 @media(prefers-reduced-motion:reduce){.cp-payoff-lens,#tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item,#tab-overview #debtSelection{transition:none!important}}
 @media(prefers-reduced-transparency:reduce){.cp-payoff-lens{background:#fff!important}}
 </style>
+<style id="clearpath-liquid-crystal-2">
+/* Clear water optics. The SVG backdrop filter is progressive enhancement only. */
+:root{--lc-rim:inset 0 2px 2px #fffffff5,inset 1px 0 3px #ffffffb8,inset 0 -3px 5px #83a6c83b;--lc-shadow:0 5px 16px #2b50751a,0 1px 4px #2b50750e}
+.nav-buttons,.nav-buttons.cw-liquid-ready{background:radial-gradient(ellipse at 15% 0%,#ffffff38,transparent 44%),linear-gradient(165deg,#ffffff16,#e7f2ff08 42%,#bcdcf318 77%,#ffffff29)!important;-webkit-backdrop-filter:blur(4px) saturate(175%) contrast(1.06)!important;backdrop-filter:blur(4px) saturate(175%) contrast(1.06)!important}
+.nav-buttons.cw-liquid-ready.cw-refract{backdrop-filter:url(#cw-water-optics) saturate(160%) contrast(1.05)!important}
+.nav-buttons::before{background:linear-gradient(180deg,#ffffff4a,transparent 24%),radial-gradient(ellipse at 14% 0%,#ffffff50,transparent 45%)!important}
+.nav-buttons::after{box-shadow:inset 0 -2px 4px #699bc74a,inset -2px 0 3px #ffffff8c!important}
+.cw-liquid-lens{background:radial-gradient(ellipse at 14% 0%,#ffffffb0,transparent 58%),linear-gradient(150deg,#ffffff42,#b8d7f422 48%,#d9f1fc50);border-radius:19px;box-shadow:0 3px 10px #345f922e,var(--lc-rim)}
+#tab-overview .cp-quick-metric:nth-child(n){background:radial-gradient(ellipse at 8% 0%,#ffffffc9,transparent 45%),radial-gradient(ellipse at 80% 110%,var(--lc-caustic),transparent 57%),linear-gradient(155deg,#ffffff48,var(--lc-tint) 56%,#ffffff65)!important}
+#tab-overview #chartLegend .legend-item[aria-pressed=true],#tab-budget #budgetLegend .legend-item[aria-pressed=true]{box-shadow:var(--lc-shadow),var(--lc-rim)!important}
+.cp-payoff-lens{box-shadow:var(--lc-shadow),var(--lc-rim);background:radial-gradient(ellipse at 12% 0%,#fff,transparent 60%),linear-gradient(155deg,#ffffffed,#dcecf9e0)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.nav-buttons,.nav-buttons.cw-liquid-ready{background:#edf5fce6!important}}
+@media(prefers-reduced-transparency:reduce){.nav-buttons,.nav-buttons.cw-liquid-ready,.nav-buttons.cw-liquid-ready.cw-refract{background:#f7faff!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}#tab-overview .cp-quick-metric:nth-child(n){background:#fff!important}}
+</style>
 </head>
 <body>
 
@@ -3530,9 +3544,11 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       const shade=(target,f,opacity)=>'rgba('+rgb.map(v=>Math.round(v+(target-v)*f)).join(',')+','+(alpha*opacity)+')';
       const x=(a.left+a.right)/2,y=(a.top+a.bottom)/2,r=Math.min(a.right-a.left,a.bottom-a.top)/2;
       const g=chart.ctx.createRadialGradient(x,y,r*.62,x,y,r);
-      g.addColorStop(0,shade(255,.40,.86));g.addColorStop(.12,shade(255,.60,.92));
-      g.addColorStop(.30,shade(0,.05,.72));g.addColorStop(.53,shade(255,.04,.58));
-      g.addColorStop(.76,shade(255,.20,.76));g.addColorStop(.92,shade(255,.58,.92));g.addColorStop(1,shade(0,.10,.92));
+      // Layered radial transmission approximates a rounded liquid cross-section.
+      g.addColorStop(0,shade(0,.20,.92));g.addColorStop(.10,shade(255,.56,.94));
+      g.addColorStop(.22,shade(0,.09,.88));g.addColorStop(.40,shade(255,.18,.66));
+      g.addColorStop(.60,shade(255,.04,.56));g.addColorStop(.79,shade(0,.06,.84));
+      g.addColorStop(.91,shade(255,.66,.96));g.addColorStop(1,shade(0,.18,.96));
       cache.values.set(key,g);return g;
     }
     // Simulated optical glass bead: a localized gradient, not a live framebuffer filter.
@@ -3604,6 +3620,10 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
             if(b<=a)return;
             ctx.save();ctx.globalAlpha=cpPrismFocusAlpha(chart,i,selected);
             ctx.beginPath();ctx.arc(x,y,outerRadius-1,a,b);ctx.arc(x,y,innerRadius+1,b,a,true);ctx.closePath();ctx.clip();
+            // Cylindrical highlights with an opposing internal absorption band.
+            const depth=ctx.createRadialGradient(x,y,innerRadius,x,y,outerRadius);
+            depth.addColorStop(0,'#244b782f');depth.addColorStop(.10,'#ffffffa0');depth.addColorStop(.24,'#ffffff12');depth.addColorStop(.46,'#ffffff00');depth.addColorStop(.68,'#264b781c');depth.addColorStop(.87,'#ffffff55');depth.addColorStop(1,'#234b782b');
+            ctx.fillStyle=depth;ctx.fillRect(x-outerRadius,y-outerRadius,2*outerRadius,2*outerRadius);
             const gloss=ctx.createLinearGradient(x-outerRadius,y-outerRadius,x+outerRadius,y+outerRadius);
             gloss.addColorStop(0,'#ffffff38');gloss.addColorStop(.26,'#ffffff06');gloss.addColorStop(.44,'#ffffff00');gloss.addColorStop(.52,'#ffffff33');gloss.addColorStop(.60,'#ffffff08');gloss.addColorStop(1,'#ffffff00');
             ctx.beginPath();ctx.arc(x,y,mid,a,b);ctx.lineWidth=t*.68;ctx.strokeStyle=gloss;ctx.stroke();
@@ -4755,6 +4775,47 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
 (function(){
  const dock=document.querySelector('.nav-buttons');
  if(!dock)return;
+ // Generate a deterministic convex lens displacement map once per dock size.
+ // SVG backdrop filters are not reliable in WebKit; keep the CSS fallback there.
+ const ua=navigator.userAgent;
+ const chromium=/(?:Chrome|Chromium|Edg)\//.test(ua)&&!/(?:iPhone|iPad|iPod)/.test(ua)&&!(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ const ns='http://www.w3.org/2000/svg';
+ let optics=null,opticSize='';
+ function updateOptics(){
+   if(!chromium||!window.CSS?.supports('backdrop-filter','url(#cw-water-optics)'))return;
+   const w=Math.round(dock.clientWidth),h=Math.round(dock.clientHeight);
+   if(w<2||h<2||opticSize===w+':'+h)return;
+   try{
+     const c=document.createElement('canvas');c.width=w;c.height=h;
+     const ctx=c.getContext('2d');if(!ctx)return;
+     const pixels=ctx.createImageData(w,h),rad=Math.min(28,h/2,w/2);
+     for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+       const px=x+.5-w/2,py=y+.5-h/2;
+       const qx=Math.abs(px)-(w/2-rad),qy=Math.abs(py)-(h/2-rad);
+       const ox=Math.max(qx,0),oy=Math.max(qy,0);
+       const dist=Math.hypot(ox,oy)+Math.min(Math.max(qx,qy),0)-rad;
+       const edge=Math.max(0,Math.min(1,1+dist/19));
+       const bend=edge*edge*.72;
+       const nx=ox||oy?Math.sign(px)*ox/Math.max(1,Math.hypot(ox,oy)):(qx>qy?Math.sign(px):0);
+       const ny=ox||oy?Math.sign(py)*oy/Math.max(1,Math.hypot(ox,oy)):(qy>=qx?Math.sign(py):0);
+       const k=(y*w+x)*4;
+       pixels.data[k]=Math.round(128-110*(nx*bend+px/w*.20));
+       pixels.data[k+1]=Math.round(128-110*(ny*bend+py/h*.20));
+       pixels.data[k+2]=128;pixels.data[k+3]=255;
+     }
+     ctx.putImageData(pixels,0,0);
+     if(!optics){
+       const svg=document.createElementNS(ns,'svg');svg.setAttribute('width','0');svg.setAttribute('height','0');svg.setAttribute('aria-hidden','true');svg.style.cssText='position:absolute;pointer-events:none';
+       const defs=document.createElementNS(ns,'defs'),f=document.createElementNS(ns,'filter');
+       f.id='cw-water-optics';f.setAttribute('color-interpolation-filters','sRGB');f.setAttribute('x','0%');f.setAttribute('y','0%');f.setAttribute('width','100%');f.setAttribute('height','100%');
+       optics=document.createElementNS(ns,'feImage');optics.setAttribute('result','map');optics.setAttribute('preserveAspectRatio','none');
+       const d=document.createElementNS(ns,'feDisplacementMap');d.setAttribute('in','SourceGraphic');d.setAttribute('in2','map');d.setAttribute('scale','16');d.setAttribute('xChannelSelector','R');d.setAttribute('yChannelSelector','G');
+       f.append(optics,d);defs.appendChild(f);svg.appendChild(defs);document.body.appendChild(svg);
+     }
+     optics.setAttribute('href',c.toDataURL());opticSize=w+':'+h;dock.classList.add('cw-refract');
+   }catch(e){dock.classList.remove('cw-refract');}
+ }
+
  const lens=document.createElement('span');lens.className='cw-liquid-lens';lens.setAttribute('aria-hidden','true');dock.appendChild(lens);
  const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
  let last=null,animation=null;
@@ -4769,10 +4830,10 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
    dock.classList.add('cw-liquid-ready');
    if(animate&&old&&!motion.matches&&typeof lens.animate==='function'){
       const dx=old.x-next.x,dy=old.y-next.y,stretch=Math.min(1.42,1+Math.abs(dx)/Math.max(next.w,1)*.12);
-      const frame=(x,y,sx,sy)=>({transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')'});
+      const frame=(x,y,sx,sy,radius)=>({transform:'translate('+x+'px,'+y+'px) scale('+sx+','+sy+')',borderRadius:radius||'19px'});
       animation=lens.animate([
        {...frame(old.x+(old.w-next.w)/2,old.y+(old.h-next.h)/2,old.w/next.w,old.h/next.h),offset:0},
-       {...frame(next.x+dx*.42,next.y+dy*.42,stretch,.92),offset:.38},
+       {...frame(next.x+dx*.42,next.y+dy*.42,stretch,.92,dx<0?'45% 28% 28% 45% / 55% 48% 48% 55%':'28% 45% 45% 28% / 48% 55% 55% 48%'),offset:.38},
        {...frame(next.x-dx*.035,next.y,0.97,1.035),offset:.79},
        {...frame(next.x,next.y,1,1),offset:1}
       ],{duration:460,easing:'cubic-bezier(.20,.78,.20,1)',fill:'none'});
@@ -4780,9 +4841,9 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
    last=next;
  }
  const observer=new MutationObserver(()=>align(true));observer.observe(dock,{subtree:true,attributes:true,attributeFilter:['class'],childList:true});
- if(typeof ResizeObserver==='function'){new ResizeObserver(()=>align(false)).observe(dock);}
+ if(typeof ResizeObserver==='function'){new ResizeObserver(()=>{align(false);updateOptics();}).observe(dock);}
  window.addEventListener('resize',()=>align(false),{passive:true});
- requestAnimationFrame(()=>align(false));
+ requestAnimationFrame(()=>{align(false);updateOptics();});
 })();
 </script>
 </body>
