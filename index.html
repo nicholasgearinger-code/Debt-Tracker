@@ -3607,7 +3607,8 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       const image=ctx.createImageData(size,size),data=image.data;
       const rgb=color.slice(1).match(/../g)?.map(v=>parseInt(v,16));
       if(!rgb||rgb.length!==3)return null;
-      const tint=rgb.map(v=>v+(255-v)*.55);
+      // Deep Ocean material profile: stronger absorption, cool transmission and bright caustics.
+      const tint=rgb.map((v,j)=>Math.round(v*.83+[12,62,112][j]*.17));
       for(let py=0;py<size;py++)for(let px=0;px<size;px++){
         const dx=px+.5-c,dy=py+.5-c,d=Math.hypot(dx,dy),u=(d-mid)/t;
         if(d===0||Math.abs(u)>1.08)continue;
@@ -3617,13 +3618,13 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         const caustic=Math.exp(-Math.pow((u+.68)*9,2))*(.45+.55*Math.max(0,dy/d));
         const edge=Math.exp(-Math.pow((Math.abs(u)-.91)*13,2));
         const light=Math.max(0,-.35*nx-.50*ny+.79*z);
-        const white=Math.min(.96,.68*spec+.50*fresnel+.64*caustic);
-        const shade=.80+.20*light-.16*edge;
+        const white=Math.min(.94,.52*spec+.62*fresnel+.74*caustic);
+        const shade=.57+.39*light-.14*edge;
         const k=(py*size+px)*4;
         for(let j=0;j<3;j++)data[k+j]=Math.round(Math.min(255,tint[j]*shade*(1-white)+255*white));
-        // Transparent center, dense optical rim. No opaque colored base beneath.
+        // Tinted transmissive body with a deeper core and bright optical rim.
         const coverage=Math.min(1,Math.max(0,(1-Math.abs(u))*t+.65));
-        data[k+3]=Math.round(255*coverage*Math.min(.95,.27+.46*fresnel+.30*edge+.43*spec+.30*caustic));
+        data[k+3]=Math.round(255*coverage*Math.min(.96,.69+.17*fresnel+.14*edge+.16*spec+.12*caustic));
       }
       ctx.putImageData(image,0,0);if(cache.size>=24)cache.clear();
       const result={canvas,c,ro};cache.set(key,result);return result;
@@ -3692,7 +3693,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       const t=ro-ri,span=b-a,mid=(ri+ro)/2;
       if(t<2||span<=0)return;
       const rgb=color.slice(1).match(/../g)?.map(v=>parseInt(v,16));if(!rgb||rgb.length!==3)return;
-      const tint=rgb.map(v=>Math.round(v*.78+255*.22)).join(',');
+      const tint=rgb.map((v,j)=>Math.round(v*.65+[9,47,91][j]*.35)).join(',');
       const count=Math.max(1,Math.min(9,Math.ceil(span*1.45)));
       function cloud(angle,cross,length,width,strength,bright){
         const r=ri+t*cross,px=x+r*Math.cos(angle),py=y+r*Math.sin(angle);
@@ -3707,12 +3708,12 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       // Two counter-moving streams create slow, irregular mixing through the depth.
       for(let k=0;k<count;k++){
         const phase=k/count;
-        const u=((phase+seconds*.085+index*.13)%1+1)%1;
-        const v=((phase-seconds*.052+index*.19+.37)%1+1)%1;
+        const u=((phase+seconds*.072+index*.13)%1+1)%1;
+        const v=((phase-seconds*.047+index*.19+.37)%1+1)%1;
         const strength=Math.sin(Math.PI*u),strength2=Math.sin(Math.PI*v);
         const theta=a+span*u,theta2=a+span*v;
-        cloud(theta,.48+.15*Math.sin(theta*5-seconds*1.6),Math.min(t*1.55,Math.max(2,span*mid*.30)),t*.38,(.25+.07*Math.sin(seconds*1.7+k))*strength,false);
-        cloud(theta2,.49+.17*Math.sin(theta2*7+seconds*1.25),Math.min(t*1.05,Math.max(2,span*mid*.25)),t*.29,.55*strength2,true);
+        cloud(theta,.48+.15*Math.sin(theta*5-seconds*1.6),Math.min(t*1.55,Math.max(2,span*mid*.30)),t*.38,(.43+.10*Math.sin(seconds*1.7+k))*strength,false);
+        cloud(theta2,.49+.17*Math.sin(theta2*7+seconds*1.25),Math.min(t*1.05,Math.max(2,span*mid*.25)),t*.34,.68*strength2,true);
       }
       // Touch-generated paired pressure fronts propagate inside the chamber and dissipate.
       for(const w of chart._cpWaterImpulses||[]){
@@ -3770,7 +3771,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         ctx.drawImage(texture.canvas,x-texture.c*scale,y-texture.c*scale,extent,extent);
       }else{
         const g=ctx.createRadialGradient(x,y,ri,x,y,ro);
-        g.addColorStop(0,hexToRGBA(color,.65));g.addColorStop(.12,'#ffffffd9');g.addColorStop(.48,hexToRGBA(color,.20));g.addColorStop(.82,hexToRGBA(color,.42));g.addColorStop(.95,'#ffffffd9');g.addColorStop(1,hexToRGBA(color,.65));
+        g.addColorStop(0,hexToRGBA(color,.65));g.addColorStop(.12,'#ffffffd9');g.addColorStop(.48,hexToRGBA(color,.73));g.addColorStop(.82,hexToRGBA(color,.78));g.addColorStop(.95,'#ffffffd9');g.addColorStop(1,hexToRGBA(color,.65));
         ctx.fillStyle=g;ctx.fillRect(x-ro,y-ro,ro*2,ro*2);
       }
       // Paint the stable contour before internal effects change the current path.
@@ -4140,8 +4141,8 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
     }
 
     /* --- Debt Chart --- */
-    const CP_OCEAN_DEBT_COLORS=['#548FE8','#36C9C5','#A88BE8','#74D9AE','#E8B86C','#86B7F8','#D2B9F5','#68CDE9','#7885D8','#49B79E','#E99AAA','#A9C9DF'];
-    const CP_OCEAN_BUDGET_COLORS=['#36C9A4','#E99AAA','#A88BE8'];
+    const CP_OCEAN_DEBT_COLORS=['#367DCC','#138CAA','#7873CB','#249D92','#CBA25D','#529BD9','#9A83CC','#40B4D6','#555FB6','#348B76','#B86F95','#649AB5'];
+    const CP_OCEAN_BUDGET_COLORS=['#138D83','#B9637D','#7873CB'];
     function cpOceanDebtColor(index){return CP_OCEAN_DEBT_COLORS[index % CP_OCEAN_DEBT_COLORS.length];}
     function cpOceanChartAnimation(){
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false :
