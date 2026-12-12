@@ -2996,6 +2996,20 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
 .nav-buttons .btn{font-weight:600!important}
 #tab-overview .cp-balance-hero :is(strong,span,p),#tab-budget .cp-budget-hero :is(strong,span,p),#tab-goals .cp-goals-hero :is(strong,span,p,h2,small),#tab-overview .cp-balance-hero .cp-hero-link{color:#fff!important}
 </style>
+<style id="clearpath-liquid-expansion-c">
+/* Optical finish and a shared interaction rhythm. */
+:root{--lc-motion:cubic-bezier(.20,.78,.20,1);--lc-elastic:cubic-bezier(.2,.75,.24,1.18)}
+#tab-overview .cp-floating-chart-badge.cp-badge-warning strong{color:var(--mw-rose)!important}
+#tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item{transition:opacity 280ms ease,transform 280ms var(--lc-elastic),box-shadow 280ms ease!important}
+#tab-overview #chartLegend .legend-item.dimmed,#tab-budget #budgetLegend .legend-item.dimmed{opacity:.82!important}
+#tab-overview #debtSelection{transition:border-color 280ms ease,box-shadow 280ms ease!important}
+.cp-payoff-lens{position:fixed;left:0;top:0;z-index:40;pointer-events:none;max-width:calc(100vw - 24px);padding:10px 14px;border-radius:19px;border:1px solid #fffffff5;border-bottom-color:#8eb3d5a0;background:radial-gradient(ellipse at 12% 0%,#fff,transparent 65%),linear-gradient(155deg,#ffffffed,#dcecf9ed);box-shadow:0 5px 18px #234a8828,inset 0 2px 2px #fff,inset 0 -2px 4px #92b7d73b;color:#142438;opacity:0;visibility:hidden;transition:opacity 140ms ease,visibility 140ms;will-change:auto}
+.cp-payoff-lens.is-visible{opacity:1;visibility:visible}
+.cp-payoff-lens span{display:block;color:#394d63;font-size:.75rem;font-weight:500;margin-bottom:3px}
+.cp-payoff-lens strong{display:block;font-size:1.1rem;line-height:1.3;font-variant-numeric:tabular-nums;font-weight:700}
+@media(prefers-reduced-motion:reduce){.cp-payoff-lens,#tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item,#tab-overview #debtSelection{transition:none!important}}
+@media(prefers-reduced-transparency:reduce){.cp-payoff-lens{background:#fff!important}}
+</style>
 </head>
 <body>
 
@@ -3521,6 +3535,36 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       g.addColorStop(.76,shade(255,.20,.76));g.addColorStop(.92,shade(255,.58,.92));g.addColorStop(1,shade(0,.10,.92));
       cache.values.set(key,g);return g;
     }
+    // Simulated optical glass bead: a localized gradient, not a live framebuffer filter.
+    function cpLiquidBead(ctx,x,y,r){
+      if(!Number.isFinite(x)||!Number.isFinite(y)||r<=0)return;
+      ctx.save();
+      const g=ctx.createRadialGradient(x-r*.32,y-r*.38,r*.06,x,y,r);
+      g.addColorStop(0,'#ffffff');g.addColorStop(.36,'#e1f5ff');g.addColorStop(.72,'#87bde9');g.addColorStop(.9,'#d5f6ff');g.addColorStop(1,'#467fdc');
+      ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=g;ctx.fill();
+      ctx.lineWidth=1.1;ctx.strokeStyle='#ffffff';ctx.stroke();
+      ctx.beginPath();ctx.arc(x,y,r*.78,Math.PI*1.1,Math.PI*1.68);ctx.lineWidth=1.3;ctx.strokeStyle='#ffffffdc';ctx.stroke();
+      ctx.restore();
+    }
+    function cpPayoffLensUpdate({chart,tooltip}){
+      let lens=chart._cpPayoffLens;
+      if(!tooltip||!tooltip.opacity||!tooltip.dataPoints?.length){if(lens)lens.classList.remove('is-visible');return;}
+      if(!lens){
+        lens=document.createElement('div');lens.className='cp-payoff-lens';lens.setAttribute('aria-hidden','true');
+        lens.append(document.createElement('span'),document.createElement('strong'));
+        document.body.appendChild(lens);chart._cpPayoffLens=lens;
+      }
+      const p=tooltip.dataPoints[0],rect=chart.canvas.getBoundingClientRect();
+      lens.firstElementChild.textContent=p.dataIndex===0?'Now':p.dataIndex+' months · Estimated balance';
+      lens.lastElementChild.textContent=cpAuroraMoney(p.parsed.y);
+      const x=rect.left+tooltip.caretX,y=rect.top+tooltip.caretY;
+      const w=lens.offsetWidth,h=lens.offsetHeight;
+      let left=Math.min(window.innerWidth-w-12,Math.max(12,x-w/2));
+      let top=y-h-17;if(top<12)top=y+17;
+      top=Math.max(12,Math.min(window.innerHeight-h-12,top));
+      lens.style.transform='translate3d('+left+'px,'+top+'px,0)';
+      lens.classList.add('is-visible');
+    }
     const cpPrismChartFinish={
       id:'cpPrismChartFinish',
       beforeDatasetDraw(chart,args){
@@ -3537,7 +3581,8 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
           }
         });
       },
-      beforeDestroy(chart){if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);},
+      beforeDestroy(chart){if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);chart._cpPayoffLens?.remove();},
+      afterEvent(chart,args){if(chart.canvas?.id==='cpPayoffChart'&&args.event.type==='mouseout')chart._cpPayoffLens?.classList.remove('is-visible');},
       beforeDatasetsDraw(chart){
         if(!['debtChart','budgetChart'].includes(chart.canvas?.id))return;
         const arcs=chart.getDatasetMeta(0).data,arc=arcs.find(a=>a.outerRadius>0);
@@ -3569,6 +3614,13 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
             const caustic=ctx.createLinearGradient(x,y-outerRadius,x,y+outerRadius);
             caustic.addColorStop(0,'#ffffff00');caustic.addColorStop(.55,'#ffffff00');caustic.addColorStop(1,'#d7f4ff4d');
             ctx.beginPath();ctx.arc(x,y,innerRadius+t*.2,a,b);ctx.lineWidth=Math.max(1,t*.12);ctx.strokeStyle=caustic;ctx.stroke();
+            // Paired light/dark inner boundary suggests a curved refractive edge.
+            const edge=ctx.createLinearGradient(x-outerRadius,y-outerRadius,x+outerRadius,y+outerRadius);
+            edge.addColorStop(0,'#234b7828');edge.addColorStop(.48,'#234b7800');edge.addColorStop(1,'#345f9245');
+            ctx.beginPath();ctx.arc(x,y,innerRadius+t*.13,a,b);ctx.lineWidth=Math.max(1,t*.055);ctx.strokeStyle=edge;ctx.stroke();
+            const shine=ctx.createLinearGradient(x-outerRadius,y-outerRadius,x+outerRadius,y+outerRadius);
+            shine.addColorStop(0,'#ffffffa0');shine.addColorStop(.28,'#ffffff18');shine.addColorStop(.62,'#ffffff00');shine.addColorStop(1,'#e0f8ff70');
+            ctx.beginPath();ctx.arc(x,y,outerRadius-t*.18,a,b);ctx.lineWidth=Math.max(1,t*.07);ctx.strokeStyle=shine;ctx.stroke();
             ctx.restore();
           });
           return;
@@ -3578,14 +3630,19 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         const active=chart.getActiveElements()[0],points=chart.getDatasetMeta(0).data;
         const last=points[points.length-1];if(!last)return;
         ctx.save();
-        if(active){const x=active.element.x;ctx.beginPath();ctx.setLineDash([3,4]);ctx.moveTo(x,a.top);ctx.lineTo(x,a.bottom);ctx.strokeStyle='#a5cfff77';ctx.lineWidth=1;ctx.stroke();ctx.setLineDash([]);}
-        if(Number.isFinite(last.x)&&Number.isFinite(last.y)){ctx.beginPath();ctx.arc(last.x,last.y,4,0,Math.PI*2);ctx.fillStyle='#d7edff';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#467fdc';ctx.stroke();}
+        if(active){const x=active.element.x;ctx.beginPath();ctx.setLineDash([3,4]);ctx.moveTo(x,a.top);ctx.lineTo(x,a.bottom);ctx.strokeStyle='#6d9ec4a0';ctx.lineWidth=1;ctx.stroke();ctx.setLineDash([]);}
+        cpLiquidBead(ctx,last.x,last.y,4.5);
+        if(active?.element)cpLiquidBead(ctx,active.element.x,active.element.y,8);
         ctx.restore();
       }
     };
     Chart.register(centerStatsPlugin, smartLabelsPlugin, cpPrismChartFinish);
+    function cpHidePayoffLens(){document.querySelectorAll('.cp-payoff-lens.is-visible').forEach(el=>el.classList.remove('is-visible'));}
+    window.addEventListener('scroll',cpHidePayoffLens,{passive:true});
+    window.addEventListener('resize',cpHidePayoffLens,{passive:true});
 
     function switchTab(tabId, btnElement) {
+        cpHidePayoffLens();
         document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
         document.querySelectorAll('.nav-buttons .btn').forEach(btn => btn.classList.remove('active'));
 
@@ -4582,7 +4639,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
           data:{
             labels:Array.from({length:13},(_,i)=>i===0?'Now':i===12?'12 mo':i%3===0?i+' mo':''),
             datasets:[{label:'Balance with minimum payments',data:series,fill:true,
-              borderColor:context=>{const {chart}=context,a=chart.chartArea;if(!a)return '#86B7F8';const g=chart.ctx.createLinearGradient(a.left,0,a.right,0);g.addColorStop(0,'#467FDC');g.addColorStop(.5,'#86B7F8');g.addColorStop(1,'#8EDCE9');return g;},borderWidth:3,cubicInterpolationMode:'monotone',pointRadius:0,pointHoverRadius:5,pointHoverBackgroundColor:'#D7EDFF',pointHoverBorderColor:'#467FDC',pointHoverBorderWidth:2,
+              borderColor:context=>{const {chart}=context,a=chart.chartArea;if(!a)return '#86B7F8';const g=chart.ctx.createLinearGradient(a.left,0,a.right,0);g.addColorStop(0,'#467FDC');g.addColorStop(.5,'#86B7F8');g.addColorStop(1,'#8EDCE9');return g;},borderWidth:3,cubicInterpolationMode:'monotone',pointRadius:0,pointHoverRadius:0,pointHoverBackgroundColor:'#D7EDFF',pointHoverBorderColor:'#467FDC',pointHoverBorderWidth:2,
               backgroundColor:context=>{
                 const chart=context.chart,area=chart.chartArea;
                 if(!area)return 'rgba(70,127,220,.12)';
@@ -4594,7 +4651,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
             responsive:true,maintainAspectRatio:false,
             interaction:{intersect:false,mode:'index'},
             animation:window.matchMedia('(prefers-reduced-motion: reduce)').matches?false:{duration:350},
-            plugins:{legend:{display:false},tooltip:{backgroundColor:'rgba(246,251,255,.95)',titleColor:'#394d63',bodyColor:'#192b43',borderColor:'#98badb',borderWidth:1,cornerRadius:16,padding:13,displayColors:false,callbacks:{title:items=>items.length?(items[0].dataIndex===0?'Now':items[0].dataIndex+' months'):'',label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
+            plugins:{legend:{display:false},tooltip:{enabled:false,external:cpPayoffLensUpdate,backgroundColor:'rgba(246,251,255,.95)',titleColor:'#394d63',bodyColor:'#192b43',borderColor:'#98badb',borderWidth:1,cornerRadius:16,padding:13,displayColors:false,callbacks:{title:items=>items.length?(items[0].dataIndex===0?'Now':items[0].dataIndex+' months'):'',label:ctx=>'Estimated balance: '+cpAuroraMoney(ctx.parsed.y)}}},
             scales:{
               x:{grid:{display:false},ticks:{color:'#394d63',maxRotation:0,font:{size:10}}},
               y:{beginAtZero:true,grid:{color:'rgba(83,103,125,.12)'},border:{display:false},
