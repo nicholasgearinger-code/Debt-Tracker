@@ -4037,6 +4037,21 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float strip=pow(max(0.,dot(d,normalize(vec3(.65,.25,.75)))),42.);
             return mix(vec3(.12,.32,.56),vec3(.84,.95,1.),smoothstep(-.65,.8,-d.y)) + vec3(1.,.98,.94)*panel*.75+vec3(.55,.83,1.)*strip;
           }
+          // Refracted light converges along irregular intersecting cellular boundaries.
+          float cpOceanCausticField(vec2 p){
+            vec2 cell=floor(p),f=fract(p);
+            float nearest=10.,second=10.;
+            for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+              vec2 g=vec2(float(i),float(j));
+              vec2 id=cell+g;
+              vec2 h=fract(sin(vec2(dot(id,vec2(127.1,311.7)),dot(id,vec2(269.5,183.3))))*4375.8545);
+              vec2 seed=.5+.35*sin(6.2831853*h+uTime*.55*uMotion);
+              float d=length(g+seed-f);
+              if(d<nearest){second=nearest;nearest=d;}else second=min(second,d);
+            }
+            float boundary=second-nearest;
+            return exp(-boundary*boundary*145.)*smoothstep(.12,.6,nearest);
+          }
           void main(){
             vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y)-uSize*.5;
             float radius=uShape.x,halfW=uShape.y,start=uShape.z,span=uShape.w;
@@ -4071,25 +4086,41 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float wet=smoothstep(surface-.033,surface+.033,u);
             float thickness=2.*z;
             vec3 base=clamp(uColor,vec3(.06),vec3(.98));
-            vec3 absorption=(1.-base)*2.1;
-            vec3 transmission=exp(-absorption*thickness*.8);
-            vec3 env=environment(refract(-view,waterNormal,1./1.333));
-            vec3 water=env*transmission*base*.66+base*.25;
+            vec3 absorption=(1.-base)*1.24;
+            vec3 transmission=exp(-absorption*thickness*.72);
+            vec3 ray=refract(-view,waterNormal,1./1.333);
+            vec3 env=environment(ray);
+            // Transmitted cool studio light with a saturated, luminous water body.
+            vec3 water=mix(base*.60,base*1.20,.35+.65*max(0.,ray.z*-1.));
+            water=mix(water,env*transmission,.42);
             float light=max(0.,dot(normal,normalize(vec3(-.4,-.55,.85))));
-            float spec=pow(max(0.,dot(normal,normalize(vec3(-.25,-.4,.88)))),48.);
-            float caustic=pow(max(0.,sin(angle*9.+u*12.+sin(angle*5.-uTime*.8)*2.)),12.)*pow(z,.65);
-            water*=.60+.40*light;
-            water+=vec3(.16,.55,.78)*caustic*.40;
-            vec3 air=mix(vec3(.81,.91,.98),env,.32);
+            float spec=pow(max(0.,dot(normal,normalize(vec3(-.25,-.4,.88)))),65.);
+            float spec2=pow(max(0.,dot(normal,normalize(vec3(.60,.40,.78)))),38.);
+            vec2 field=p/max(halfW,1.)*1.65+ray.xy*.65;
+            field+=.18*vec2(sin(field.y*2.2+uTime*.42*uMotion),cos(field.x*1.7-uTime*.32*uMotion));
+            float caustic=cpOceanCausticField(field);
+            float focus=pow(.5+.5*sin(angle*3.+uTime*.46*uMotion),2.)*.75+.25;
+            water*=.78+.28*light;
+            water+=mix(base,vec3(.64,.96,1.),.72)*caustic*focus*.56*pow(z,.4);
+            // The clear headspace is almost transparent, not a painted pale inner band.
+            vec3 air=mix(vec3(.92,.97,1.),env,.12);
             vec3 col=mix(air,water,wet);
-            col=mix(col,environment(reflected),clamp(fresnel*.88,0.,1.));
-            col+=vec3(.78,.94,1.)*spec*.55;
-            float rim=exp(-pow((abs(u)-.94)*29.,2.));
-            float meniscus=exp(-pow((u-surface)*48.,2.));
+            col=mix(col,environment(reflected),clamp(fresnel*.75,0.,1.));
+            col+=vec3(.87,.97,1.)*(spec*.78+spec2*.38);
+            float rim=exp(-pow((abs(u)-.975)*65.,2.));
+            float meniscus=exp(-pow((u-surface)*72.,2.));
             float surfaceLight=pow(max(0.,dot(waterNormal,normalize(vec3(-.28,-.48,.84)))),24.);
-            col+=vec3(.18,.43,.58)*meniscus*(.35+.65*surfaceLight);
-            col+=vec3(.57,.84,.98)*rim*.65+vec3(.58,.86,1.)*meniscus*.60;
-            float alpha=mix(.28,.94,wet)+rim*.32+fresnel*.20+meniscus*.25;
+            col+=vec3(.30,.58,.75)*meniscus*(.35+.65*surfaceLight);
+            col+=vec3(.76,.94,1.)*rim*.72+vec3(.64,.91,1.)*meniscus*.50;
+            // Sparse tiny refractive bubble rims, confined to wet regions.
+            vec2 bp=field*.72+vec2(uTime*.045*uMotion,0.);
+            vec2 bc=floor(bp),bf=fract(bp);
+            vec2 bh=fract(sin(vec2(dot(bc,vec2(91.7,241.3)),dot(bc,vec2(191.3,117.1))))*1358.37);
+            float br=.035+.045*bh.x;
+            float bd=length(bf-(.20+.60*bh));
+            float bubble=exp(-pow((bd-br)*85.,2.))*step(.83,bh.y)*wet;
+            col+=vec3(.60,.86,.98)*bubble*.48;
+            float alpha=mix(.065,.84,wet)+rim*.46+fresnel*.17+meniscus*.24+spec*.18+bubble*.17;
             gl_FragColor=vec4(clamp(col,0.,1.),coverage*min(.99,alpha)*uFill);
           }
         `;
