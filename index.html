@@ -4245,42 +4245,92 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float rs=(eta*c-t)/max(eta*c+t,.0001),rp=(c-eta*t)/max(c+eta*t,.0001);
           return 1.-.5*(rs*rs+rp*rp);
         }
+        // Intersect nested elliptical dielectric surfaces in a local radial
+        // section. Tangential displacement is retained along the ray.
+        float intersectEllipse(vec3 p,vec3 d,vec2 axes,vec2 radial){
+          vec2 q=vec2(dot(p.xy,radial),p.z)/axes;
+          vec2 v=vec2(dot(d.xy,radial),d.z)/axes;
+          float A=dot(v,v),B=dot(q,v),C=dot(q,q)-1.;
+          float disc=B*B-A*C;
+          if(disc<0.||A<.000001)return -1.;
+          float root=sqrt(max(0.,disc));
+          float nearT=(-B-root)/A,farT=(-B+root)/A;
+          return nearT>.0004?nearT:(farT>.0004?farT:-1.);
+        }
+        vec3 ellipseNormal(vec3 p,vec2 axes,vec2 radial){
+          return normalize(vec3(radial*dot(p.xy,radial)/(axes.x*axes.x),p.z/(axes.y*axes.y)));
+        }
         void main(){
           float radius=shape.x,h=shape.y;
           float a=shape.z+shape.w*sampleUV.x;
           vec2 radial=vec2(cos(a),sin(a));
+          vec2 outerAxes=vec2(1.,.76),innerAxes=vec2(.90,.66);
           float u=mix(-.92,.92,sampleUV.y);
           float z=sqrt(max(.001,1.-u*u));
-          vec3 origin=vec3(radial*(radius+h*u),h*.76*z);
-          vec3 n=normalize(vec3(radial*u,z/.76));
-          // Directional illumination from upper left with a small animated water slope.
+          vec3 p0=vec3(radial*u,outerAxes.y*z);
+          vec3 n0=ellipseNormal(p0,outerAxes,radial);
           vec3 incident=normalize(vec3(source.xy,-1.));
           float aperture=.035*sin(sampleUV.x*173.+sampleUV.y*89.);
           incident=normalize(incident+vec3(aperture,.6*aperture,0.));
-          float incidence=max(0.,-dot(incident,n));
-          vec3 g=refract(incident,n,1./1.46);
-          vec3 w=refract(g,n,1.46/1.333);
+          float incidence=max(0.,-dot(incident,n0));
+          energy=vec3(0.);
+          gl_Position=vec4(3.,3.,0.,1.);
+          gl_PointSize=clamp(tile.y,2.,8.);
+          if(incidence<=0.)return;
+          vec3 g=refract(incident,n0,1./1.46);
+          if(dot(g,g)<.01)return;
+          float t1=intersectEllipse(p0,g,innerAxes,radial);
+          if(t1<0.)return;
+          vec3 p1=p0+g*t1;
+          vec3 n1=ellipseNormal(p1,innerAxes,radial);
+          // The actual water path is measured below the animated free surface.
+          // Air-filled regions use the air index and zero dye absorption.
           float wave=(.10*sin(a*7.+clock.x*1.2)+.035*sin(a*13.-clock.x*.8))*clock.y;
-          // Intersect ray with the opposite wall of an elliptical radial section.
-          vec2 v=vec2(dot(w.xy,radial),w.z/.76);
-          vec2 p=vec2(u,z);
-          float travel=-2.*dot(p,v)/max(dot(v,v),.0001);
-          vec3 exitP=origin+w*travel*h;
-          vec2 crossP=p+v*travel;
-          vec3 backN=normalize(vec3(radial*crossP.x,crossP.y/.76));
-          vec3 waterN=normalize(backN+vec3(-radial.y,radial.x,0.)*wave);
-          vec3 rear=refract(w,-waterN,1.333/1.46);
-          vec3 outRay=refract(rear,-backN,1.46);
+          float surface=level/h+wave;
+          float y1=radius*radial.y/h+p1.y;
+          bool wetStart=y1>surface;
+          float medium=wetStart?1.333:1.;
+          vec3 w=refract(g,n1,1.46/medium);
+          if(dot(w,w)<.01)return;
+          float t2=intersectEllipse(p1+w*.001,w,innerAxes,radial)+.001;
+          if(t2<=.001)return;
+          // Resolve a crossing of the water/air interface before the rear wall.
+          float waterLength=wetStart?t2:0.;
+          float crossing=(surface-y1)/(abs(w.y)>.00001?w.y:.00001);
+          float throughput=fresnelT(incident,n0,1./1.46)*fresnelT(g,n1,1.46/medium);
+          vec3 p2=p1+w*t2;
+          if(crossing>.002&&crossing<t2-.002){
+            vec3 freeNormal=normalize(vec3(-.10*cos(a*7.+clock.x*1.2)*clock.y,-1.,.08*clock.y));
+            if(dot(w,freeNormal)>0.)freeNormal=-freeNormal;
+            float nextMedium=wetStart?1.:1.333;
+            vec3 nextRay=refract(w,freeNormal,medium/nextMedium);
+            if(dot(nextRay,nextRay)<.01)return;
+            throughput*=fresnelT(w,freeNormal,medium/nextMedium);
+            vec3 crossP=p1+w*crossing;
+            float rest=intersectEllipse(crossP+nextRay*.001,nextRay,innerAxes,radial)+.001;
+            if(rest<=.001)return;
+            waterLength=wetStart?crossing:rest;
+            p2=crossP+nextRay*rest;
+            w=nextRay;medium=nextMedium;
+          }
+          vec3 n2=ellipseNormal(p2,innerAxes,radial);
+          vec3 rear=refract(w,-n2,medium/1.46);
+          if(dot(rear,rear)<.01)return;
+          float t3=intersectEllipse(p2,rear,outerAxes,radial);
+          if(t3<0.)return;
+          vec3 p3=p2+rear*t3;
+          vec3 n3=ellipseNormal(p3,outerAxes,radial);
+          vec3 outRay=refract(rear,-n3,1.46);
+          if(dot(outRay,outRay)<.01||outRay.z>-.12)return;
+          throughput*=fresnelT(w,-n2,medium/1.46)*fresnelT(rear,-n3,1.46);
+          vec3 exitP=vec3(radial*radius,0.)+p3*h;
           float receiverZ=-h*2.65;
-          float t=(receiverZ-exitP.z)/min(outRay.z,-.12);
+          float t=(receiverZ-exitP.z)/outRay.z;
+          if(t<0.)return;
           vec2 hit=exitP.xy+outRay.xy*t;
-          float wet=smoothstep(-h*.12,h*.15,origin.y-level);
-          float throughput=fresnelT(incident,n,1./1.46)*fresnelT(g,n,1.46/1.333)*fresnelT(w,-waterN,1.333/1.46)*fresnelT(rear,-backN,1.46);
           vec3 pigment=dye/max(max(dye.r,dye.g),max(dye.b,.01));
           vec3 sigma=-log(clamp(pigment,vec3(.035),vec3(.98)))*.72;
-          vec3 transmission=exp(-sigma*max(travel,0.)*wet);
-          energy=source.z*incidence*throughput*transmission;
-          if(travel<=0.||t<0.||outRay.z>-.12||dot(rear,rear)<.01||dot(outRay,outRay)<.01)energy=vec3(0.);
+          energy=source.z*incidence*throughput*exp(-sigma*waterLength);
           float edge=min(tile.x-abs(hit.x),tile.x-abs(hit.y));
           float outward=length(hit)-(radius+h);
           // Reject center-directed and distant rays before accumulation.
