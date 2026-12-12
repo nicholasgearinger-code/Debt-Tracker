@@ -4112,7 +4112,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float radialFade=smoothstep(.78,1.,q/max(halfW,1.));
               float canvasEdge=min(min(p.x-uReceiverBounds.x,uReceiverBounds.z-p.x),min(p.y-uReceiverBounds.y,uReceiverBounds.w-p.y));
               float canvasFade=smoothstep(0.,max(halfW*.56,2.),canvasEdge);
-              float lightSum=0.,hotSum=0.;
+              float lightSum=0.,hotSum=0.,bloomSum=0.;
               float count=clamp(ceil(span*radius/max(halfW*2.6,1.)),1.,3.);
               for(int j=0;j<3;j++){
                 float k=float(j);
@@ -4133,15 +4133,22 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 float core=exp(-x*x*55.-y*y*105.);
                 lightSum+=power*(fan*.42+rays*.30+core*.54);
                 hotSum+=power*(core+.42*rays);
+                // Analytic convolution of the bright contact source with a broad
+                // and narrow Gaussian; only the lens foci contribute to bloom.
+                float softBloom=exp(-x*x*9.-y*y*14.);
+                float nearBloom=exp(-x*x*24.-y*y*36.);
+                bloomSum+=power*(.22*softBloom+.25*nearBloom);
               }
               float contact=exp(-dist*dist*12.)*(.06+.36*receiver);
-              float energy=(contact+lightSum)*boundary*radialFade*canvasFade;
+              float energy=(contact*.78+lightSum+bloomSum)*boundary*radialFade*canvasFade;
               vec3 hue=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
               float minHue=min(hue.r,min(hue.g,hue.b));
               hue=clamp((hue-minHue*.55)/max(1.-minHue*.55,.1),0.,1.);
               // A luminous cyan/gold wash with a white core, not dark colored blobs.
-              vec3 glow=mix(mix(hue,vec3(.72,.96,1.),.24),vec3(.99,1.,1.),clamp(hotSum*.90,0.,.96));
-              gl_FragColor=vec4(glow,min(.88,energy)*uFill);
+              vec3 glow=mix(mix(hue,vec3(.72,.96,1.),.24),vec3(.99,1.,1.),clamp(hotSum*1.15+bloomSum*.28,0.,.97));
+              // Exposure response preserves falloff instead of clipping the hot core.
+              float projectedAlpha=1.-exp(-energy*1.65);
+              gl_FragColor=vec4(glow,min(.94,projectedAlpha)*uFill);
               return;
             }
             if(coverage<=0.){gl_FragColor=vec4(0.);return;}
@@ -4352,8 +4359,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col=mix(col,mix(brightTint,vec3(1.),.68),shellInner*(.55+.40*bevelLight));
             float glintGate=pow(.5+.5*sin(angle*5.3+clock*.28),22.);
             float glintCore=pow(.5+.5*sin(angle*5.3+clock*.28),70.);
-            col+=vec3(.94,.99,1.)*glintGate*(shellInner*.46+foldLight*.80);
-            col+=vec3(1.)*glintCore*(shellInner*.30+foldLight*.65);
+            // High-energy highlights are tracked independently from the base color.
+            float glintEnergy=glintGate*(shellInner*.70+foldLight*.90)+glintCore*(shellInner*.68+foldLight*.95);
+            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*.85+meniscus*crestSpark*.55;
+            float peakEnergy=max(0.,glintEnergy+crestEnergy);
+            float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
+            float broadBevel=exp(-pow(abs((sdf+glassWidth)/max(1.4,halfW*.065)),2.));
+            float broadFold=exp(-foldDistance*foldDistance*45.)*foldGate;
+            float highlightBloom=spreadGate*(broadBevel*.16+broadFold*.24)+surfaceBand*surfaceGlint*.14;
+            col+=mix(brightTint,vec3(.94,.99,1.),.62)*highlightBloom;
+            col+=vec3(.94,.99,1.)*peakEnergy;
             // Sparse tiny refractive bubble rims, confined to wet regions.
             vec2 fluidUV=p/max(halfW,1.);
             vec2 drift=vec2(.085*sin(clock*.65+fluidUV.y*1.6)+.045*sin(phaseA),clock*.085+.035*cos(fluidUV.x*2.+clock*.7))*uMotion;
@@ -4380,7 +4395,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float bubbleHighlight=exp(-dot(bubbleOffset+vec2(br*.36,br*.42),bubbleOffset+vec2(br*.36,br*.42))/max(br*br*.10,.00001))*step(.83,bh.y)*submerged;
             col+=vec3(.98,1.,1.)*bubbleHighlight*1.18;
             float alpha=mix(.018,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.44+fresnel*.20+meniscus*.38+spec*.26+bubble*.17+shellEdge*.65+shellInner*.30+cpOceanStudioLight(reflected)*.35;
-            gl_FragColor=vec4(clamp(col,0.,1.),coverage*min(.99,alpha)*uFill);
+            // Highlight-only shoulder: retain the existing liquid colors below .78,
+            // compress excess radiance smoothly and desaturate only very bright peaks.
+            float peak=max(col.r,max(col.g,col.b));
+            float shoulder=max(0.,peak-.78);
+            float mappedPeak=min(peak,.78)+.22*(1.-exp(-shoulder/.22));
+            vec3 mapped=col*(mappedPeak/max(peak,.0001));
+            float whiteMix=clamp((peak-1.)*.24,0.,.30)*clamp(peakEnergy+bubbleHighlight,0.,1.);
+            mapped=mix(mapped,vec3(mappedPeak),whiteMix);
+            gl_FragColor=vec4(clamp(mapped,0.,1.),coverage*min(.99,alpha)*uFill);
           }
         `;
         function shader(type,source){
