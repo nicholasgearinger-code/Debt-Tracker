@@ -4082,7 +4082,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float coverage=1.-smoothstep(-.7,.7,sdf);
             if(coverage<=0.){
               // Project a soft, localized optical footprint onto the card outside the shell.
-              float reach=max(halfW*.52,2.);
+              float reach=max(halfW*.87,2.);
               if(sdf>reach||sdf<0.||uFill<=0.){gl_FragColor=vec4(0.);return;}
               float dist=sdf/reach;
               vec2 floorUV=p/max(halfW,1.);
@@ -4091,10 +4091,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               lightFold=clamp(lightFold*.85+crossed*.35+lightFold*crossed*.65,0.,1.);
               float sector=smoothstep(-.35,.85,p.y/max(len,1.));
               float fade=sin(3.14159265*clamp(dist,0.,1.))*(1.-dist);
-              float illumination=fade*(.15+1.45*lightFold)*(.12+.88*sector)*smoothstep(-.08,.18,q/max(halfW,1.));
+              float halo=exp(-dist*dist*5.)*smoothstep(0.,.09,dist)*(1.-smoothstep(.65,1.,dist));
+              float glintPhase=angle*7.+uTime*.22*uMotion+.55*sin(angle*3.);
+              float rayFan=pow(.5+.5*cos(glintPhase+dist*.8),18.);
+              float illumination=(halo*.18+fade*(.25+1.55*lightFold)+halo*rayFan*.72)*(.08+.92*sector)*smoothstep(-.08,.18,q/max(halfW,1.));
               vec3 glowHue=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
-              vec3 glow=mix(glowHue,vec3(.92,1.,1.),lightFold*.48);
-              gl_FragColor=vec4(glow,clamp(illumination*.92,0.,.48)*uFill);
+              vec3 glow=mix(glowHue,vec3(.96,1.,1.),clamp(lightFold*.60+rayFan*.55,0.,.92));
+              gl_FragColor=vec4(glow,clamp(illumination,0.,.65)*uFill);
               return;
             }
             float u=clamp(q/halfW,-.999,.999);
@@ -4188,11 +4191,21 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 dyeLight=mix(base,vec3(1.),.12);
             // Layered transmission keeps a clear, dark core and a luminous floor.
             float opticalDepth=clamp(depth+.13*dot(opticalShift,radial),0.,1.);
-            vec3 water=mix(dyeLight*1.02,base*.38,opticalDepth);
-            water+=transmission*vec3(.19,.25,.32);
+            // Directional volume illumination: the center stays saturated while
+            // transmitted light enters from the upper softbox and lower curved wall.
+            float upperLight=exp(-pow(abs((u+.34+.24*radial.y)*2.1),2.))*(.18+.82*max(0.,-radial.y));
+            float lowerLight=exp(-pow(abs((opticalU-.38)*2.4),2.))*(.12+.88*max(0.,radial.y));
+            float lightPath=thickness*(.85+.32*abs(ray.x));
+            vec3 beamTrans=exp(-absorption*lightPath*.62);
+            vec3 water=mix(dyeLight*.96,base*.27,opticalDepth);
+            water+=beamTrans*(.12+.28*upperLight+.30*lowerLight);
+            water+=mix(base,vec3(.82,.98,1.),.22)*(upperLight*.26+lowerLight*.34);
+            // A broad directional shadow provides depth without muddying the hue.
+            float coreShade=exp(-opticalU*opticalU*3.5)*smoothstep(.45,1.6,thickness);
+            water*=1.-.22*coreShade*(.55+.45*max(0.,radial.x));
             float internalReflect=tir*smoothstep(.35,.96,abs(opticalU))*wet;
             water+=mix(base,vec3(1.),.22)*internalReflect*.23;
-            water=mix(water,dyeLight*.60+env*transmission*.42,.19);
+            water=mix(water,dyeLight*.48+env*transmission*.48,.14);
             vec3 surfaceReflection=reflect(-view,surfaceNormal);
             float surfaceGlint=pow(max(0.,dot(surfaceReflection,normalize(vec3(-.3,.8,.55)))),22.);
             float surfaceFresnel=.02+.98*pow(1.-clamp(abs(surfaceNormal.z),0.,1.),5.);
@@ -4209,7 +4222,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             water*=depthShade;
             float innerBounce=exp(-pow(abs((u+.65)*5.),2.))*(.25+.75*max(0.,radial.y));
             vec3 lensTint=mix(brightTint,vec3(1.),.28);
-            water+=lensTint*innerBounce*(.23+.26*opticalArc);
+            water+=lensTint*innerBounce*(.13+.24*opticalArc);
             // Broad transmitted light is concentrated by the rounded chamber floor.
             float bottomLens=exp(-pow(abs((u-.48)*2.5),2.))*smoothstep(-.35,.8,radial.y);
             water+=lensTint*bottomLens*(.12+.25*opticalArc);
@@ -4224,7 +4237,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float secondFold=cpOceanCausticField(field*.63+vec2(.9,-1.2)+ray.xy*.35);
             float opticalFocus=caustic*.72+secondFold*.28;
             float localFold=opticalFocus*(.12+.88*focus)*pow(z,.4);
-            water+=mix(brightTint,vec3(1.),.44)*localFold*.48;
+            water+=mix(brightTint,vec3(1.),.44)*localFold*.26;
             // A broad refracted wave fold near the lower rim, not a repeating stripe.
             // Curved optical wave sheets with distinct front and back lips and a darker trough.
             // Local envelopes avoid the appearance of a continuous neon stripe.
@@ -4254,8 +4267,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=vec3(.87,.97,1.)*(spec*.64+spec2*.48+cpOceanStudioLight(reflected)*.42);
             float rim=exp(-pow(abs((abs(u)-.975)*65.),2.));
             float glassWidth=max(1.8,halfW*.115);
-            float shellEdge=exp(-pow(abs((sdf+.65)/1.1),2.));
-            float shellInner=exp(-pow(abs((sdf+glassWidth)/1.0),2.));
+            float shellEdge=exp(-pow(abs((sdf+.55)/.72),2.));
+            float shellInner=exp(-pow(abs((sdf+glassWidth)/.68),2.));
+            float bevelBody=exp(-pow(abs((sdf+glassWidth*.50)/max(glassWidth*.47,1.)),2.));
+            float bevelLight=.30+.70*pow(.5+.5*cos(angle+2.1),2.);
             float meniscus=exp(-frontPlane*frontPlane*1050.)*cavity;
             float rearMeniscus=exp(-backPlane*backPlane*780.)*cavity;
             float waveLip=exp(-pow(abs(frontPlane-.075)*20.,2.))*cavity;
@@ -4267,9 +4282,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=mix(brightTint,vec3(.95,1.,1.),.68)*(waveLip*.16+rearMeniscus*(.17+.34*crestSpark));
             col+=vec3(.72,.93,1.)*surfaceBand*.075;
             float glassSeam=exp(-pow(abs((sdf+glassWidth*.58)/.85),2.));
-            col=mix(col,vec3(.96,.99,1.),shellEdge*.88);
+            col=mix(col,mix(base,vec3(.84,.97,1.),.55),bevelBody*.25);
+            col=mix(col,vec3(.96,.99,1.),shellEdge*(.52+.48*bevelLight));
             col=mix(col,mix(base*.48,vec3(.10,.25,.42),.22),glassSeam*(.24+.30*fresnel));
-            col=mix(col,mix(brightTint,vec3(1.),.68),shellInner*.76);
+            col=mix(col,mix(brightTint,vec3(1.),.68),shellInner*(.55+.40*bevelLight));
             float glintGate=pow(.5+.5*sin(angle*5.3+clock*.28),22.);
             float glintCore=pow(.5+.5*sin(angle*5.3+clock*.28),70.);
             col+=vec3(.94,.99,1.)*glintGate*(shellInner*.46+foldLight*.80);
@@ -4280,7 +4296,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec2 bp=(fluidUV+opticalShift*.32)*1.15+drift;
             vec2 bc=floor(bp),bf=fract(bp);
             vec2 bh=fract(sin(vec2(dot(bc,vec2(91.7,241.3)),dot(bc,vec2(191.3,117.1))))*1358.37);
-            float br=.055+.065*bh.x;
+            float br=.065+.085*bh.x;
             vec2 bubbleOffset=bf-(.20+.60*bh);
             float bd=length(bubbleOffset);
             float submerged=smoothstep(.035,.14,frontPlane)*cavity;
@@ -4298,7 +4314,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col=mix(col,bubbleColor,sphereMask*.80);
             col+=mix(brightTint,vec3(.88,1.,1.),.74)*bubble*.52;
             float bubbleHighlight=exp(-dot(bubbleOffset+vec2(br*.36,br*.42),bubbleOffset+vec2(br*.36,br*.42))/max(br*br*.10,.00001))*step(.83,bh.y)*submerged;
-            col+=vec3(.96,1.,1.)*bubbleHighlight*.88;
+            col+=vec3(.96,1.,1.)*bubbleHighlight*1.05;
             float alpha=mix(.025,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.44+fresnel*.20+meniscus*.38+spec*.26+bubble*.17+shellEdge*.65+shellInner*.30+cpOceanStudioLight(reflected)*.35;
             gl_FragColor=vec4(clamp(col,0.,1.),coverage*min(.99,alpha)*uFill);
           }
@@ -4332,7 +4348,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const scale=1+Math.min(5,t*.20)*bulge/Math.max(ro,1);
         // Shared GPU tile, capped at 1.5x CSS pixels to protect mobile fill rate.
         const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1);
-        const extent=Math.ceil(ro*scale+t*.28+3),size=Math.ceil(extent*2*dpr);
+        const extent=Math.ceil(ro*scale+t*.46+3),size=Math.ceil(extent*2*dpr);
         if(size>1024)return false;
         if(canvas.width!==size||canvas.height!==size){canvas.width=size;canvas.height=size;}
         const pixelScale=size/(extent*2);
