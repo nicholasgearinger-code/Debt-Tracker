@@ -4062,6 +4062,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float focus=smoothstep(.55,.94,.5+.5*sin(q.x*1.4+q.y*1.1+sin(q.y*1.6)));
             return crest*focus;
           }
+          // Free surface in normalized chamber coordinates: height over x and depth.
+          // Its bounded depth slope keeps the ray intersection single-valued.
+          float cpSurfaceDepth(float d,float tilt,float bend,float phase,float amp){
+            return tilt*d+bend*d*d+amp*(sin(phase+1.9*d)-sin(phase));
+          }
           void main(){
             vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y)-uSize*.5;
             float radius=uShape.x,halfW=uShape.y,start=uShape.z,span=uShape.w;
@@ -4127,15 +4132,33 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Clip the viewing ray through an inset liquid volume, not a flat wet mask.
             float cavity=clamp(-sdf/max(halfW*.075,1.),0.,1.);
             float chord=sqrt(max(0.,.91-u*u))*sqrt(cavity);
-            float tilt=.30+uMotion*.095*sin(localX*1.8-uTime*1.25)+clamp(slope*.018,-.09,.09);
-            float cut=clamp(plane/max(tilt,.08),-chord,chord);
+            float tilt=.39+uMotion*.045*sin(localX*1.8-clock*1.25)+clamp(slope*.012,-.045,.045);
+            float bend=.055+.022*uMotion*cos(phaseB);
+            float depthPhase=localX*2.8-clock*1.36+.35*sin(phaseA);
+            float depthAmp=.037*uMotion;
+            // Intersect the viewing ray against a genuinely depth-dependent height
+            // field. Five bisection steps plus interpolation give smooth subpixel depth.
+            float frontPlane=plane-cpSurfaceDepth(chord,tilt,bend,depthPhase,depthAmp);
+            float backPlane=plane-cpSurfaceDepth(-chord,tilt,bend,depthPhase,depthAmp);
+            float loD=-chord,hiD=chord;
+            for(int iter=0;iter<5;iter++){
+              float midD=(loD+hiD)*.5;
+              float level=cpSurfaceDepth(midD,tilt,bend,depthPhase,depthAmp);
+              if(plane>level)loD=midD;else hiD=midD;
+            }
+            float hLo=cpSurfaceDepth(loD,tilt,bend,depthPhase,depthAmp);
+            float hHi=cpSurfaceDepth(hiD,tilt,bend,depthPhase,depthAmp);
+            float cut=mix(loD,hiD,clamp((plane-hLo)/max(hHi-hLo,.00001),0.,1.));
+            if(frontPlane>=0.)cut=chord;
+            if(backPlane<=0.)cut=-chord;
             float thickness=max(0.,chord+cut);
             float wet=smoothstep(0.,.12,thickness)*cavity;
-            float frontPlane=plane-tilt*chord;
-            float backPlane=plane+tilt*chord;
             float surfaceBand=smoothstep(-.025,.035,backPlane)*(1.-smoothstep(-.035,.025,frontPlane))*cavity;
             float waveSlope=uMotion*(.247*cos(phaseA)+.226*cos(2.*phaseA+.65)+.198*cos(phaseB)+.166*cos(localX*9.2-clock*3.1+.9*sin(phaseA)));
-            vec3 surfaceNormal=normalize(vec3(-waveSlope-slope*.06,-1.,tilt));
+            float dz=tilt+2.*bend*cut+1.9*depthAmp*cos(depthPhase+1.9*cut);
+            float dx=waveSlope+slope*.06+2.8*depthAmp*(cos(depthPhase+1.9*cut)-cos(depthPhase));
+            float curvature=2.*bend-3.61*depthAmp*sin(depthPhase+1.9*cut);
+            vec3 surfaceNormal=normalize(vec3(-dx,-1.,dz));
             // Normalize the pigment while retaining its hue. Work with luminous dye,
             // not the muted legend color as a dark diffuse surface.
             vec3 pigment=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
@@ -4170,9 +4193,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float internalReflect=tir*smoothstep(.35,.96,abs(opticalU))*wet;
             water+=mix(base,vec3(1.),.22)*internalReflect*.23;
             water=mix(water,dyeLight*.60+env*transmission*.42,.19);
-            float surfaceGlint=pow(max(0.,dot(reflect(-view,surfaceNormal),normalize(vec3(-.3,.8,.55)))),18.);
-            water=mix(water,env*transmission+brightTint*.24,surfaceBand*.48);
-            water+=vec3(.78,.95,1.)*surfaceGlint*surfaceBand*.36;
+            vec3 surfaceReflection=reflect(-view,surfaceNormal);
+            float surfaceGlint=pow(max(0.,dot(surfaceReflection,normalize(vec3(-.3,.8,.55)))),22.);
+            float surfaceFresnel=.02+.98*pow(1.-clamp(abs(surfaceNormal.z),0.,1.),5.);
+            vec3 surfaceRay=refract(-view,surfaceNormal,1./1.333);
+            vec3 surfaceOptics=mix(environment(surfaceRay)*transmission+brightTint*.23,environment(surfaceReflection),surfaceFresnel*.66);
+            float curvatureFocus=clamp(1./max(.38,1.-curvature*2.3),.65,2.4);
+            water=mix(water,surfaceOptics,surfaceBand*.60);
+            water+=vec3(.78,.95,1.)*surfaceGlint*surfaceBand*.38*curvatureFocus;
             float opticalArc=.35+.65*pow(.5+.5*cos(angle*3.0-.75),2.);
             float focused=exp(-pow(abs((u+.70)*5.4),2.));
             water+=brightTint*focused*(.12+.30*max(0.,radial.y))*opticalArc;
@@ -4202,10 +4230,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Local envelopes avoid the appearance of a continuous neon stripe.
             float foldPhase=angle*4.7+clock*.62;
             float foldCenter=.20+.40*sin(foldPhase)+.12*sin(angle*9.-clock*.7);
-            float foldDistance=mix(u,opticalU,.62)-foldCenter;
+            float foldDistance=mix(u,opticalU,.62)-foldCenter+.085*sin(depthPhase+opticalU*2.4);
             float packet=pow(.5+.5*cos(angle*4.2-clock*.24+.8),3.);
             float foldGate=smoothstep(-.15,.65,radial.y)*smoothstep(.12,.58,thickness)*(.20+.80*packet);
-            float foldLight=exp(-foldDistance*foldDistance*260.)*foldGate;
+            float foldLight=exp(-foldDistance*foldDistance*320.)*foldGate;
             float foldBack=exp(-pow(abs(foldDistance+.16+.06*cos(foldPhase))*13.,2.))*foldGate;
             float trough=exp(-pow(abs(foldDistance-.12)*7.,2.))*foldGate;
             water*=1.-trough*.24;
@@ -4217,7 +4245,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float rearGlow=exp(-rearFold*rearFold*190.)*rearPacket*smoothstep(.05,.75,radial.y)*wet;
             water+=mix(base,vec3(.82,.98,1.),.54)*rearGlow*.60;
             // Refractive lens concentration near the water-air boundary.
-            float surfaceFocus=exp(-pow(abs((plane-.12)*8.),2.))*(.45+.55*sin(localX*4.8-uTime*1.6*uMotion)*sin(localX*4.8-uTime*1.6*uMotion));
+            float surfaceFocus=exp(-pow(abs((frontPlane-.065)*12.),2.))*(.28+.72*surfaceGlint)*curvatureFocus;
             water+=mix(brightTint,vec3(.80,1.,1.),.50)*surfaceFocus*.29;
             // The clear headspace is almost transparent, not a painted pale inner band.
             vec3 air=mix(vec3(.94,.98,1.),environment(glassRay),.09);
@@ -4228,8 +4256,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float glassWidth=max(1.8,halfW*.115);
             float shellEdge=exp(-pow(abs((sdf+.65)/1.1),2.));
             float shellInner=exp(-pow(abs((sdf+glassWidth)/1.0),2.));
-            float meniscus=exp(-frontPlane*frontPlane*850.)*cavity;
-            float rearMeniscus=exp(-backPlane*backPlane*620.)*cavity;
+            float meniscus=exp(-frontPlane*frontPlane*1050.)*cavity;
+            float rearMeniscus=exp(-backPlane*backPlane*780.)*cavity;
             float waveLip=exp(-pow(abs(frontPlane-.075)*20.,2.))*cavity;
             float surfaceLight=pow(max(0.,dot(waterNormal,normalize(vec3(-.28,-.48,.84)))),24.);
             col+=mix(base,vec3(.65,.85,1.),.25)*meniscus*(.12+.38*surfaceLight);
