@@ -4206,10 +4206,38 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float bounce=exp(-pow(abs((d.x-.40)*3.),2.)-pow(abs((d.y-.54)*9.),2.));
             return strip*.85+bounce*.65;
           }
-          vec3 environment(vec3 d){
-            float panel=pow(max(0.,dot(d,normalize(vec3(-.5,-.65,.7)))),18.);
-            float strip=pow(max(0.,dot(d,normalize(vec3(.65,.25,.75)))),42.);
-            return mix(vec3(.12,.32,.56),vec3(.84,.95,1.),smoothstep(-.65,.8,-d.y)) + vec3(1.,.98,.94)*panel*.75+vec3(.55,.83,1.)*strip;
+          // Directional studio environment with rectangular sources and dark flags.
+          // Values above one represent radiance; output conversion is downstream.
+          float cpStudioPanel(vec3 d,vec3 axis,vec3 up,vec2 halfSize){
+            vec3 right=normalize(cross(up,axis));
+            vec3 vertical=normalize(cross(axis,right));
+            float front=dot(d,axis);
+            vec2 uv=vec2(dot(d,right),dot(d,vertical))/max(front,.05);
+            vec2 edge=abs(uv)-halfSize;
+            return (1.-smoothstep(-.025,.035,max(edge.x,edge.y)))*smoothstep(.02,.12,front);
+          }
+          vec3 environment(vec3 direction){
+            vec3 d=normalize(direction+vec3(.000001));
+            float key=cpStudioPanel(d,normalize(vec3(-.38,-.63,.69)),vec3(0.,1.,0.),vec2(.48,.12));
+            float rim=cpStudioPanel(d,normalize(vec3(.68,.32,.66)),vec3(0.,1.,0.),vec2(.075,.54));
+            float floor=cpStudioPanel(d,normalize(vec3(.08,.78,-.62)),vec3(0.,1.,0.),vec2(.60,.24));
+            float flag=cpStudioPanel(d,normalize(vec3(.54,-.16,.83)),vec3(0.,1.,0.),vec2(.21,.42));
+            vec3 ambient=mix(vec3(.055,.12,.25),vec3(.68,.86,1.),smoothstep(-.60,.72,-d.y));
+            ambient*=1.-flag*.58;
+            return ambient+vec3(1.,.98,.93)*key*1.55+vec3(.61,.91,1.)*rim*1.9+vec3(.75,.94,1.)*floor*.76;
+          }
+          float cpDielectric(float cosine,float eta){
+            float c=clamp(cosine,.001,1.);
+            float st2=(1.-c*c)*eta*eta;
+            if(st2>=1.)return 1.;
+            float t=sqrt(max(0.,1.-st2));
+            float rs=(eta*c-t)/max(eta*c+t,.001);
+            float rp=(c-eta*t)/max(c+eta*t,.001);
+            return .5*(rs*rs+rp*rp);
+          }
+          vec3 cpTransmit(vec3 ray,vec3 n,float eta){
+            vec3 t=refract(ray,n,eta);
+            return dot(t,t)<.00001?reflect(ray,n):t;
           }
           // Refracted light converges along irregular intersecting cellular boundaries.
           // Localized light folds: a warped focusing field, without a cellular grid.
@@ -4322,19 +4350,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 n=normalize(vMeshNormal);
               vec3 view=vec3(0.,0.,1.);
               if(dot(n,view)<0.)n=-n;
-              float F=.0204+.9796*pow(1.-clamp(dot(n,view),0.,1.),5.);
+              float F=cpDielectric(dot(n,view),1./1.333);
               vec3 rr=reflect(-view,n);
               vec3 tr=refract(-view,n,1./1.333);
-              float spec=pow(max(0.,dot(rr,normalize(vec3(-.25,.65,.72)))),28.);
+              float spec=pow(max(0.,dot(rr,normalize(vec3(-.25,.65,.72)))),72.);
               float soft=cpOceanStudioLight(rr);
               vec3 dye=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
               vec3 pigment=mix(dye,vec3(.76,.96,1.),.18);
-              vec3 light=mix(environment(tr)*pigment,environment(rr),F*.65);
-              light+=vec3(.84,.98,1.)*(spec*.65+soft*.18);
+              vec3 light=mix(environment(tr)*pigment,environment(rr),F);
+              light+=vec3(.84,.98,1.)*(spec*.90+soft*.07);
               // An actual curved optical sheet, subtly composited over transmission.
               float edge=exp(-pow(abs(abs(vLiquidDepth)-limit)*42.,2.));
               light=mix(light,vec3(.91,.99,1.),edge*.48);
-              float opacity=inside*(.12+.24*F+.18*spec+.12*edge);
+              float opacity=inside*clamp(.055+.38*F+.30*spec+.19*edge,0.,.72);
               gl_FragColor=vec4(clamp(light,0.,1.),opacity*uFill);return;
             }
             if(uMaterialMode>1.5){
@@ -4345,11 +4373,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float rs=(cosI-1.46*cosT)/(cosI+1.46*cosT),rp=(1.46*cosI-cosT)/(1.46*cosI+cosT);
               float F=.5*(rs*rs+rp*rp);
               vec3 reflected=reflect(vec3(0.,0.,-1.),n);
-              float panel=pow(max(0.,dot(reflected,normalize(vec3(-.35,-.56,.75)))),38.);
+              float panel=cpStudioPanel(reflected,normalize(vec3(-.35,-.56,.75)),vec3(0.,1.,0.),vec2(.48,.09));
               float strip=exp(-pow(abs((reflected.x-.48)*4.),2.)-pow(abs((reflected.y-.30)*14.),2.));
               float edge=exp(-pow(abs((sdf+1.05)/1.0),2.));
               vec3 reflection=mix(environment(reflected),vec3(.98,1.,1.),clamp(panel+strip*.7+edge*.45,0.,1.));
-              float opacity=clamp(F*.43+panel*.24+strip*.17+edge*.22,0.,.68);
+              float opacity=clamp(F*.58+panel*.39+strip*.10+edge*.30,0.,.78);
               gl_FragColor=vec4(clamp(reflection,0.,1.),opacity*coverage*uFill);return;
             }
             float u=clamp(q/halfW,-.999,.999);
@@ -4441,7 +4469,20 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float rearTIR=1.-step(.001,dot(rearGlassRay,rearGlassRay));
             vec3 exitRay=refract(rearGlassRay,-exitN,1.46);
             float tir=max(rearTIR,1.-step(.001,dot(exitRay,exitRay)));
-            vec3 env=mix(environment(ray),environment(mix(exitRay,reflect(ray,exitN),tir)),.52);
+            // Follow the rear interface with one bounded internal bounce. Small
+            // wavelength-dependent exit directions model glass dispersion.
+            vec3 bounceRay=reflect(ray,exitN);
+            vec3 bounceN=normalize(vec3(radial*clamp(opticalU+dot(bounceRay.xy,radial)*.28,-.96,.96),sqrt(max(.01,1.-opticalU*opticalU))));
+            if(dot(bounceRay,bounceN)>0.)bounceN=-bounceN;
+            vec3 bouncedGlass=cpTransmit(bounceRay,bounceN,1.333/1.46);
+            vec3 bouncedExit=cpTransmit(bouncedGlass,bounceN,1.46);
+            vec3 redExit=cpTransmit(rearGlassRay,-exitN,1.452);
+            vec3 blueExit=cpTransmit(rearGlassRay,-exitN,1.468);
+            vec3 dispersed=vec3(environment(redExit).r,environment(exitRay).g,environment(blueExit).b);
+            vec3 rearEnv=mix(dispersed,environment(bouncedExit),tir);
+            float rearF=cpDielectric(abs(dot(ray,exitN)),1.333/1.46);
+            vec3 env=mix(environment(ray),rearEnv,.68);
+            env=mix(env,environment(bouncedExit),rearF*.23);
             // Transmitted cool studio light with a saturated, luminous water body.
             // Color-preserving absorption, with a bright transmitted cyan/gold edge.
             vec3 brightTint=mix(base,base/max(max(base.r,base.g),max(base.b,.1)),.58);
@@ -4453,20 +4494,21 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // transmitted light enters from the upper softbox and lower curved wall.
             float upperLight=exp(-pow(abs((u+.34+.24*radial.y)*2.1),2.))*(.18+.82*max(0.,-radial.y));
             float lowerLight=exp(-pow(abs((opticalU-.38)*2.4),2.))*(.12+.88*max(0.,radial.y));
-            float lightPath=thickness*(.85+.32*abs(ray.x));
+            float lightPath=thickness/max(abs(ray.z),.58);
             vec3 beamTrans=exp(-absorption*lightPath*.62);
-            vec3 water=mix(dyeLight*1.08,base*.36,opticalDepth);
-            water+=beamTrans*(.12+.36*upperLight+.43*lowerLight);
+            vec3 water=mix(dyeLight*1.04,base*.30,opticalDepth);
+            water+=beamTrans*(.10+.29*upperLight+.36*lowerLight);
+            water+=env*beamTrans*(.10+.18*lowerLight+.13*upperLight);
             water+=mix(base,vec3(.82,.98,1.),.22)*(upperLight*.26+lowerLight*.34);
             // A broad directional shadow provides depth without muddying the hue.
             float coreShade=exp(-opticalU*opticalU*3.5)*smoothstep(.45,1.6,thickness);
             water*=1.-.22*coreShade*(.55+.45*max(0.,radial.x));
             float internalReflect=tir*smoothstep(.35,.96,abs(opticalU))*wet;
             water+=mix(base,vec3(1.),.22)*internalReflect*.23;
-            water=mix(water,dyeLight*.48+env*transmission*.48,.14);
+            water=mix(water,dyeLight*.35+env*transmission*.65,.22);
             vec3 surfaceReflection=reflect(-view,surfaceNormal);
             float surfaceGlint=pow(max(0.,dot(surfaceReflection,normalize(vec3(-.3,.8,.55)))),22.);
-            float surfaceFresnel=.02+.98*pow(1.-clamp(abs(surfaceNormal.z),0.,1.),5.);
+            float surfaceFresnel=cpDielectric(abs(surfaceNormal.z),1./1.333);
             vec3 surfaceRay=refract(-view,surfaceNormal,1./1.333);
             vec3 surfaceOptics=mix(environment(surfaceRay)*transmission+brightTint*.23,environment(surfaceReflection),surfaceFresnel*.66);
             float curvatureFocus=clamp(1./max(.38,1.-curvature*2.3),.65,2.4);
@@ -4528,7 +4570,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float surfaceFocus=exp(-pow(abs((frontPlane-.065)*12.),2.))*(.28+.72*surfaceGlint)*curvatureFocus;
             water+=mix(brightTint,vec3(.80,1.,1.),.50)*surfaceFocus*.29;
             // The clear headspace is almost transparent, not a painted pale inner band.
-            vec3 air=mix(vec3(.94,.98,1.),environment(glassRay),.09);
+            vec3 air=mix(vec3(.94,.98,1.),environment(glassRay),.16);
             vec3 col=mix(air,water,wet);
             // Dielectric reflectance with a narrow polished softbox reflection.
             col=mix(col,environment(reflected),clamp(fresnel*(uMaterialMode>.5?.24:.78),0.,1.));
@@ -4560,7 +4602,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float glintGate=pow(.5+.5*sin(angle*5.3+clock*.28),22.);
             float glintCore=pow(.5+.5*sin(angle*5.3+clock*.28),70.);
             // High-energy highlights are tracked independently from the base color.
-            float glintEnergy=glintGate*(shellInner*.70+foldLight*.90)+glintCore*(shellInner*.68+foldLight*.95);
+            float glintEnergy=glintGate*(shellInner*.65+foldLight*.72)+glintCore*(shellInner*.90+foldLight*1.12);
             float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*.85+meniscus*crestSpark*.55;
             float peakEnergy=max(0.,glintEnergy+crestEnergy);
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
