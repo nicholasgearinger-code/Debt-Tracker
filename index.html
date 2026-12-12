@@ -4005,7 +4005,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           uniform vec3 uColor;
           uniform float uTime,uFill,uMotion;
           uniform vec4 uWaves[4];
-          uniform vec2 uFluid; // area-corrected mean surface, span-dependent scale
+          uniform vec2 uFluid;
+          uniform float uGravityLevel; // area-corrected mean surface, span-dependent scale
           float cpOcean3DWaveField(float theta,float angle,float span,bool full){
             float v=clamp(theta/max(span,.001),0.,1.);
             float phase=full?v*6.2831853:v*3.14159265;
@@ -4038,19 +4039,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             return mix(vec3(.12,.32,.56),vec3(.84,.95,1.),smoothstep(-.65,.8,-d.y)) + vec3(1.,.98,.94)*panel*.75+vec3(.55,.83,1.)*strip;
           }
           // Refracted light converges along irregular intersecting cellular boundaries.
+          // Localized light folds: a warped focusing field, without a cellular grid.
           float cpOceanCausticField(vec2 p){
-            vec2 cell=floor(p),f=fract(p);
-            float nearest=10.,second=10.;
-            for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
-              vec2 g=vec2(float(i),float(j));
-              vec2 id=cell+g;
-              vec2 h=fract(sin(vec2(dot(id,vec2(127.1,311.7)),dot(id,vec2(269.5,183.3))))*4375.8545);
-              vec2 seed=.5+.35*sin(6.2831853*h+uTime*.55*uMotion);
-              float d=length(g+seed-f);
-              if(d<nearest){second=nearest;nearest=d;}else second=min(second,d);
-            }
-            float boundary=second-nearest;
-            return exp(-boundary*boundary*145.)*smoothstep(.12,.6,nearest);
+            vec2 q=p+vec2(.45*sin(p.y*1.7+uTime*.42*uMotion),.35*sin(p.x*2.1-uTime*.35*uMotion));
+            float fold=sin(q.x*2.8+sin(q.y*2.2)*1.6)+.72*sin(q.y*3.4-q.x*.8);
+            float crest=exp(-fold*fold*25.);
+            float focus=smoothstep(.55,.94,.5+.5*sin(q.x*1.4+q.y*1.1+sin(q.y*1.6)));
+            return crest*focus;
           }
           void main(){
             vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y)-uSize*.5;
@@ -4061,7 +4056,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             if(!full && theta>span){gl_FragColor=vec4(0.);return;}
             float q=len-radius;
             // Rounded rectangular chamber footprint; curved front is an analytic torus.
-            float roundness=min(halfW*.33,span*radius*.20);
+            float roundness=min(halfW*.48,span*radius*.20);
             vec2 edge=vec2(abs(q)-halfW+roundness,roundness-endDist);
             float sdf=length(max(edge,0.))+min(max(edge.x,edge.y),0.)-roundness;
             float coverage=1.-smoothstep(-.7,.7,sdf);
@@ -4069,7 +4064,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float u=clamp(q/halfW,-.999,.999);
             float z=sqrt(max(.001,1.-u*u));
             vec2 radial=p/max(len,.001);
-            vec3 normal=normalize(vec3(radial*u,z));
+            float endBend=full?0.:clamp(1.-endDist/max(halfW*.8,1.),0.,1.);
+            float endSign=theta<span*.5?-1.:1.;
+            vec2 tangent=vec2(-radial.y,radial.x);
+            vec3 normal=normalize(vec3(radial*u+tangent*endSign*endBend*.85,z));
             vec3 view=vec3(0.,0.,1.);
             vec3 reflected=reflect(-view,normal);
             vec3 refracted=refract(-view,normal,1./1.333);
@@ -4083,7 +4081,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float thetaPrev=full?wrap(theta-ds):max(0.,theta-ds);
             float slope=(cpOcean3DWaveField(thetaNext,angle+ds,span,full)-cpOcean3DWaveField(thetaPrev,angle-ds,span,full))/(2.*ds);
             vec3 waterNormal=normalize(vec3(normal.xy+vec2(-radial.y,radial.x)*slope*.30,normal.z));
-            float wet=smoothstep(surface-.033,surface+.033,u);
+            // A free surface stays horizontal in screen gravity, with a small dynamic tilt.
+            float plane=(p.y-uGravityLevel)/max(halfW,1.)-wave*.85;
+            float wet=smoothstep(-.045,.045,plane);
             float thickness=2.*z;
             vec3 base=clamp(uColor,vec3(.06),vec3(.98));
             vec3 absorption=(1.-base)*1.24;
@@ -4091,24 +4091,28 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 ray=refract(-view,waterNormal,1./1.333);
             vec3 env=environment(ray);
             // Transmitted cool studio light with a saturated, luminous water body.
-            vec3 water=mix(base*.60,base*1.20,.35+.65*max(0.,ray.z*-1.));
-            water=mix(water,env*transmission,.42);
+            vec3 water=mix(base*.38,base*1.35,.23+.77*pow(z,.65));
+            water=mix(water,env*transmission,.26);
+            float depthShade=.63+.37*smoothstep(-.8,.8,radial.y*u);
+            water*=depthShade;
+            float innerBounce=exp(-pow((u+.65)*5.,2.))*(.25+.75*max(0.,radial.y));
+            water+=mix(base,vec3(.10,.75,1.),.42)*innerBounce*.62;
             float light=max(0.,dot(normal,normalize(vec3(-.4,-.55,.85))));
             float spec=pow(max(0.,dot(normal,normalize(vec3(-.25,-.4,.88)))),65.);
             float spec2=pow(max(0.,dot(normal,normalize(vec3(.60,.40,.78)))),38.);
             vec2 field=p/max(halfW,1.)*1.65+ray.xy*.65;
             field+=.18*vec2(sin(field.y*2.2+uTime*.42*uMotion),cos(field.x*1.7-uTime*.32*uMotion));
             float caustic=cpOceanCausticField(field);
-            float focus=pow(.5+.5*sin(angle*3.+uTime*.46*uMotion),2.)*.75+.25;
+            float focus=pow(.5+.5*sin(angle*3.+uTime*.46*uMotion),3.)*.85+.15;
             water*=.78+.28*light;
-            water+=mix(base,vec3(.64,.96,1.),.72)*caustic*focus*.56*pow(z,.4);
+            water+=mix(base,vec3(.64,.96,1.),.72)*caustic*focus*.48*pow(z,.4);
             // The clear headspace is almost transparent, not a painted pale inner band.
             vec3 air=mix(vec3(.92,.97,1.),env,.12);
             vec3 col=mix(air,water,wet);
             col=mix(col,environment(reflected),clamp(fresnel*.75,0.,1.));
             col+=vec3(.87,.97,1.)*(spec*.78+spec2*.38);
             float rim=exp(-pow((abs(u)-.975)*65.,2.));
-            float meniscus=exp(-pow((u-surface)*72.,2.));
+            float meniscus=exp(-plane*plane*1550.);
             float surfaceLight=pow(max(0.,dot(waterNormal,normalize(vec3(-.28,-.48,.84)))),24.);
             col+=vec3(.30,.58,.75)*meniscus*(.35+.65*surfaceLight);
             col+=vec3(.76,.94,1.)*rim*.72+vec3(.64,.91,1.)*meniscus*.50;
@@ -4120,7 +4124,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float bd=length(bf-(.20+.60*bh));
             float bubble=exp(-pow((bd-br)*85.,2.))*step(.83,bh.y)*wet;
             col+=vec3(.60,.86,.98)*bubble*.48;
-            float alpha=mix(.065,.84,wet)+rim*.46+fresnel*.17+meniscus*.24+spec*.18+bubble*.17;
+            float alpha=mix(.045,.78,wet)+rim*.50+fresnel*.22+meniscus*.35+spec*.23+bubble*.17;
             gl_FragColor=vec4(clamp(col,0.,1.),coverage*min(.99,alpha)*uFill);
           }
         `;
@@ -4134,7 +4138,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.deleteShader(vs);gl.deleteShader(fs);
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
         const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]'])loc[name]=gl.getUniformLocation(program,name);
+        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();cpOcean3DDisabled=true;cpOcean3DGPU=null;});
         cpOcean3DGPU={canvas,gl,program,buffer,position,loc};
@@ -4203,6 +4207,22 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.uniform1f(loc.uFill,1);
         gl.uniform1f(loc.uMotion,motion?1:0);
         gl.uniform2f(loc.uFluid,corrected,waveScale);
+        const gravityKey=[Math.round(startAngle*1000),Math.round(arcSpan*1000),Math.round(ri*10),Math.round(ro*10)].join(':');
+        let gravity=arc._cpGravity;
+        if(!gravity||gravity.key!==gravityKey){
+          const ys=[];
+          for(let j=0;j<72;j++){
+            const angle=startAngle+gap+arcSpan*(j+.5)/72;
+            for(let k=0;k<8;k++){
+              const radius=Math.sqrt(ri*ri+(ro*ro-ri*ri)*(k+.5)/8);
+              ys.push(Math.sin(angle)*radius);
+            }
+          }
+          ys.sort((a,b)=>a-b);
+          gravity={key:gravityKey,level:ys[Math.floor((ys.length-1)*.18)]||0};
+          arc._cpGravity=gravity;
+        }
+        gl.uniform1f(loc.uGravityLevel,gravity.level*scale*pixelScale);
         gl.uniform4fv(loc['uWaves[0]'],waveUniform);
         gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
         ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);
