@@ -4003,7 +4003,33 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           uniform vec2 uSize;
           uniform vec4 uShape;
           uniform vec3 uColor;
-          uniform float uTime,uFill,uImpulse,uOrigin;
+          uniform float uTime,uFill,uMotion;
+          uniform vec4 uWaves[4];
+          uniform vec2 uFluid; // area-corrected mean surface, span-dependent scale
+          float cpOcean3DWaveField(float theta,float angle,float span,bool full){
+            float v=clamp(theta/max(span,.001),0.,1.);
+            float phase=full?v*6.2831853:v*3.14159265;
+            float wave=uMotion*(.065*cos(phase*2.)*sin(uTime*1.7)+.035*cos(phase*4.)*cos(uTime*2.3));
+            for(int j=0;j<4;j++){
+              vec4 w=uWaves[j];
+              float age=w.y;
+              float strength=w.z;
+              if(strength<=0.)continue;
+              float source=clamp(w.x/max(span,.001),0.,1.);
+              float sourcePhase=full?source*6.2831853:source*3.14159265;
+              // Superposed standing modes represent two counter-propagating packets
+              // with reflection at the sealed walls and frequency-dependent damping.
+              for(int k=1;k<=6;k++){
+                float n=float(k);
+                float freq=sqrt(10.*n+.52*n*n*n);
+                float decay=exp(-age*(1.15+.065*n*n));
+                float mode=cos(n*(phase-sourcePhase));
+                if(!full)mode=cos(n*phase)*cos(n*sourcePhase);
+                wave+=strength*.27*mode*sin(freq*age)*decay/(1.+.32*n);
+              }
+            }
+            return clamp(wave,-.36,.36)*uFluid.y;
+          }
           const float TAU=6.2831853;
           float wrap(float a){return mod(a+TAU,TAU);}
           vec3 environment(vec3 d){
@@ -4034,17 +4060,20 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 refracted=refract(-view,normal,1./1.333);
             float fresnel=.025+.975*pow(1.-z,5.);
             float t=theta/max(span,.001);
-            float wave=.10*sin(angle*5.-uTime*1.5)+.055*sin(angle*11.+uTime*1.2);
-            float d=abs(theta-uOrigin);
-            if(full)d=min(d,TAU-d);
-            wave+=uImpulse*.23*sin(d*13.-uTime*8.)*exp(-d*1.4);
-            float surface=-.56+wave;
-            float wet=smoothstep(surface-.045,surface+.045,u);
+            float wave=cpOcean3DWaveField(theta,angle,span,full);
+            float surface=uFluid.x+wave;
+            // Surface slope tilts the local water normal independently of the fixed shell.
+            float ds=.018;
+            float thetaNext=full?wrap(theta+ds):min(span,theta+ds);
+            float thetaPrev=full?wrap(theta-ds):max(0.,theta-ds);
+            float slope=(cpOcean3DWaveField(thetaNext,angle+ds,span,full)-cpOcean3DWaveField(thetaPrev,angle-ds,span,full))/(2.*ds);
+            vec3 waterNormal=normalize(vec3(normal.xy+vec2(-radial.y,radial.x)*slope*.30,normal.z));
+            float wet=smoothstep(surface-.033,surface+.033,u);
             float thickness=2.*z;
             vec3 base=clamp(uColor,vec3(.06),vec3(.98));
             vec3 absorption=(1.-base)*2.1;
             vec3 transmission=exp(-absorption*thickness*.8);
-            vec3 env=environment(refracted);
+            vec3 env=environment(refract(-view,waterNormal,1./1.333));
             vec3 water=env*transmission*base*.66+base*.25;
             float light=max(0.,dot(normal,normalize(vec3(-.4,-.55,.85))));
             float spec=pow(max(0.,dot(normal,normalize(vec3(-.25,-.4,.88)))),48.);
@@ -4057,6 +4086,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=vec3(.78,.94,1.)*spec*.55;
             float rim=exp(-pow((abs(u)-.94)*29.,2.));
             float meniscus=exp(-pow((u-surface)*48.,2.));
+            float surfaceLight=pow(max(0.,dot(waterNormal,normalize(vec3(-.28,-.48,.84)))),24.);
+            col+=vec3(.18,.43,.58)*meniscus*(.35+.65*surfaceLight);
             col+=vec3(.57,.84,.98)*rim*.65+vec3(.58,.86,1.)*meniscus*.60;
             float alpha=mix(.28,.94,wet)+rim*.32+fresnel*.20+meniscus*.25;
             gl_FragColor=vec4(clamp(col,0.,1.),coverage*min(.99,alpha)*uFill);
@@ -4072,7 +4103,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.deleteShader(vs);gl.deleteShader(fs);
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
         const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uImpulse','uOrigin'])loc[name]=gl.getUniformLocation(program,name);
+        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();cpOcean3DDisabled=true;cpOcean3DGPU=null;});
         cpOcean3DGPU={canvas,gl,program,buffer,position,loc};
@@ -4098,19 +4129,50 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const color=(chart.canvas.id==='debtChart'?CP_OCEAN_DEBT_COLORS:CP_OCEAN_BUDGET_COLORS);
         const rgb=color[index%color.length].slice(1).match(/../g).map(v=>parseInt(v,16)/255);
         const gap=span>=Math.PI*2-.0001?0:Math.min(span*.12,1.6/Math.max(mid,1));
-        const now=chart._cpWaterClock||0;
         const motion=!cpWaterMotion.matches;
+        const now=motion?performance.now():0;
         const waves=(chart._cpWaterImpulses||[]).filter(w=>w.index===index);
-        const w=waves[waves.length-1],age=w?Math.max(0,(now-w.time)*.001):0;
+        const arcSpan=Math.min(Math.PI*2,span-2*gap);
+        const full=arcSpan>=Math.PI*2-.001;
+        const simTime=motion?(now*.001)%300:0;
+        const waveUniform=new Float32Array(16);
+        if(motion)waves.slice(-4).forEach((w,j)=>{
+          const age=Math.max(0,(now-w.time)*.001);
+          if(age>=1.9)return;
+          waveUniform.set([Math.max(0,Math.min(arcSpan,w.local-gap)),age,Math.min(1,age*14),0],j*4);
+        });
+        const waveScale=Math.min(1,Math.max(.28,arcSpan*mid/Math.max(t*1.4,1)));
+        // Sample the identical modal field on CPU (32 points) for volume correction.
+        // No GPU readback, and all samples are bounded.
+        let sum=0,sumSq=0;const samples=32;
+        for(let j=0;j<samples;j++){
+          const v=(j+.5)/samples,phase=v*(full?Math.PI*2:Math.PI);
+          let wave=motion?(.065*Math.cos(phase*2)*Math.sin(simTime*1.7)+.035*Math.cos(phase*4)*Math.cos(simTime*2.3)):0;
+          for(let i=0;i<4;i++){
+            const k=i*4,age=waveUniform[k+1],strength=waveUniform[k+2];
+            if(!strength)continue;
+            const src=waveUniform[k]/Math.max(arcSpan,.001)*(full?Math.PI*2:Math.PI);
+            for(let n=1;n<=6;n++){
+              const mode=full?Math.cos(n*(phase-src)):Math.cos(n*phase)*Math.cos(n*src);
+              wave+=strength*.27*mode*Math.sin(Math.sqrt(10*n+.52*n*n*n)*age)*Math.exp(-age*(1.15+.065*n*n))/(1+.32*n);
+            }
+          }
+          wave=Math.max(-.36,Math.min(.36,wave))*waveScale;
+          sum+=wave;sumSq+=wave*wave;
+        }
+        const mean=sum/samples,variance=Math.max(0,sumSq/samples-mean*mean);
+        const half=t*.5,baseRadius=mid+half*(-.56);
+        const corrected=(Math.sqrt(Math.max(0,baseRadius*baseRadius-half*half*variance))-mid)/Math.max(half,.001)-mean;
         gl.viewport(0,0,size,size);gl.disable(gl.BLEND);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         gl.uniform2f(loc.uSize,size,size);
         gl.uniform4f(loc.uShape,mid*scale*pixelScale,t*.5*scale*pixelScale,startAngle+gap,Math.min(Math.PI*2,span-2*gap));
         gl.uniform3f(loc.uColor,...rgb);
-        gl.uniform1f(loc.uTime,motion?(now*.001)%300:0);
+        gl.uniform1f(loc.uTime,simTime);
         gl.uniform1f(loc.uFill,1);
-        gl.uniform1f(loc.uImpulse,motion&&w?Math.exp(-age*2)*Math.min(1,age*12):0);
-        gl.uniform1f(loc.uOrigin,w?Math.max(0,w.local-gap):0);
+        gl.uniform1f(loc.uMotion,motion?1:0);
+        gl.uniform2f(loc.uFluid,corrected,waveScale);
+        gl.uniform4fv(loc['uWaves[0]'],waveUniform);
         gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
         ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);
         return true;
@@ -4397,7 +4459,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false :
         {animateScale:false,animateRotate:true,duration:1050,easing:'easeInOutCubic',
           onProgress:({chart,currentStep,numSteps})=>{chart._cpWaterFill=Math.min(1,currentStep/Math.max(1,numSteps));},
-          onComplete:({chart})=>{chart._cpWaterFill=1;cpWaterPremiumStart(chart);}};
+          onComplete:({chart})=>{chart._cpWaterFill=1;cpWaterPremiumStart(chart);cpWaterDynamicWake(chart);}};
     }
     function renderDebtChart() {
         const chartDebts=cpDebtEntries();
