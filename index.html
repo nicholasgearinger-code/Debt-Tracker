@@ -3715,9 +3715,10 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         }
         return edge*Math.max(-t*.18,Math.min(t*.18,idle+impact));
       }
-      const P=(r,v)=>{const cross=(r-mid)/Math.max(t*.5,1),rr=r+water(v,cross);return [x+rr*Math.cos(v),y+rr*Math.sin(v)];};
+      // A stable outer silhouette contains the moving inner water surface.
+      const P=(r,v)=>{const cross=(r-mid)/Math.max(t*.5,1),bias=Math.max(0,Math.min(1,-cross)),rr=r+water(v,cross)*bias*bias;return [x+rr*Math.cos(v),y+rr*Math.sin(v)];};
       function waveArc(r,from,to,move=false){
-        if(!moving){if(move)ctx.moveTo(...P(r,from));ctx.arc(x,y,r,from,to,to<from);return;}
+        if(!moving||r>=mid){if(move)ctx.moveTo(...P(r,from));ctx.arc(x,y,r,from,to,to<from);return;}
         const steps=Math.max(2,Math.min(150,Math.ceil(Math.abs(to-from)*27)));
         if(move)ctx.moveTo(...P(r,from));
         for(let j=0;j<=steps;j++)ctx.lineTo(...P(r,from+(to-from)*j/steps));
@@ -3737,7 +3738,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       }
       ctx.closePath();ctx.clip();
       // A translucent base fills the displaced edges outside the original cached texture.
-      if(moving){ctx.fillStyle=hexToRGBA(color,.13);ctx.fillRect(x-ro-12,y-ro-12,(ro+12)*2,(ro+12)*2);}
+      if(moving){ctx.fillStyle=hexToRGBA(color,.08);ctx.fillRect(x-ro-12,y-ro-12,(ro+12)*2,(ro+12)*2);}
       const texture=cpPureWaterTexture(chart,arc,color);
       if(texture){
         const scale=ro/texture.ro,extent=texture.canvas.width*scale;
@@ -3754,9 +3755,9 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       const ripple=chart._cpWaterRipple;
       if(ripple?.index===index&&ripple.amplitude>0){
         const angle=a+(b-a)*ripple.position,spread=Math.min((b-a)*.24,.22),lo=Math.max(a,angle-spread),hi=Math.min(b,angle+spread);
-        if(hi>lo){const px=x+mid*Math.cos(angle),py=y+mid*Math.sin(angle);
+        if(hi>lo){const rippleRadius=ri+t*.28;const px=x+rippleRadius*Math.cos(angle),py=y+rippleRadius*Math.sin(angle);
           const sheen=ctx.createRadialGradient(px,py,0,px,py,Math.max(t,1));sheen.addColorStop(0,'rgba(255,255,255,'+ripple.amplitude+')');sheen.addColorStop(1,'rgba(255,255,255,0)');
-          ctx.beginPath();ctx.arc(x,y,mid,lo,hi);ctx.strokeStyle=sheen;ctx.lineWidth=t*.72;ctx.lineCap='round';ctx.stroke();}
+          ctx.beginPath();waveArc(rippleRadius,lo,hi,true);ctx.strokeStyle=sheen;ctx.lineWidth=t*.48;ctx.lineCap='round';ctx.stroke();}
       }
       // Moving light follows the fill front; a brief bead travels across the settled surface.
       const fill=chart._cpWaterFill;
@@ -3765,7 +3766,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       const filling=Number.isFinite(fill)&&fill<.999&&endAngle<target.endAngle-.001;
       const glint=filling?{angle:b-Math.min(.025,(b-a)*.12),strength:.78}:premium&&premium.index===index?{angle:a+(b-a)*premium.p,strength:premium.alpha}:null;
       if(glint&&b>a){
-        const px=x+mid*Math.cos(glint.angle),py=y+mid*Math.sin(glint.angle),rad=Math.min(t*.42,Math.max(1,(b-a)*mid*.35));
+        const glintRadius=ri+t*.32;const [px,py]=P(glintRadius,glint.angle),rad=Math.min(t*.34,Math.max(1,(b-a)*mid*.35));
         const g=ctx.createRadialGradient(px,py,0,px,py,Math.max(1,rad));
         g.addColorStop(0,'rgba(255,255,255,'+glint.strength+')');g.addColorStop(.30,'rgba(255,255,255,'+(glint.strength*.65)+')');g.addColorStop(1,'rgba(255,255,255,0)');
         ctx.fillStyle=g;ctx.beginPath();ctx.arc(px,py,Math.max(1,rad),0,Math.PI*2);ctx.fill();
