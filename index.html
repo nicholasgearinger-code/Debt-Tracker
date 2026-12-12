@@ -3058,6 +3058,25 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
 @media(prefers-reduced-motion:reduce){.cp-water-ring-bubble{transition:none!important}}
 @media(prefers-reduced-transparency:reduce){.cp-water-ring-bubble{background:#fff!important}}
 </style>
+<style id="clearpath-deep-ocean-reference">
+/* Reference-inspired pearl-blue atmosphere; scope to chart surfaces, not transaction lists. */
+:root{--mw-bg:#e7eff8}
+body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40%,#dce9f7 78%)!important}
+#tab-overview .debt-overview-card,#tab-budget>.card:has(#budgetChart){
+ background:radial-gradient(ellipse at 50% 43%,#d5e8fa8a,transparent 58%),linear-gradient(145deg,#f9fcffdc,#e7f1fbc9)!important;
+ border:1.5px solid #fff!important;border-radius:24px!important;
+ box-shadow:0 7px 24px #355e8420,inset 0 1px 2px #fff!important;
+}
+#tab-overview .debt-overview-card .card-title,#tab-budget>.card:has(#budgetChart) .card-title{font-weight:700!important;letter-spacing:-.02em}
+#tab-overview .debt-overview-card .chart-container,#tab-budget .chart-container{max-width:min(100%,350px)!important;padding:4px!important;background:transparent!important}
+#tab-overview .debt-overview-card .chart-container canvas,#tab-budget .chart-container canvas{filter:drop-shadow(0 5px 5px #286ba83b) drop-shadow(0 12px 13px #2366a126)!important}
+#tab-overview #chartLegend .legend-item,#tab-budget #budgetLegend .legend-item{background:#ffffff53!important;border:1px solid #ffffff9c!important;border-radius:14px!important}
+#tab-overview #chartLegend .legend-item[aria-pressed=true],#tab-budget #budgetLegend .legend-item[aria-pressed=true]{background:linear-gradient(145deg,#fff,#c9e2fa)!important}
+#tab-overview #chartLegend .legend-color,#tab-budget #budgetLegend .legend-color{border:1px solid #ffffffb8;box-shadow:inset 0 2px 3px #ffffff8f,inset 0 -3px 4px #102a5850,0 1px 4px #28619a27}
+#tab-overview .cp-quick-metric:nth-child(n){border-color:#fff!important;box-shadow:0 4px 13px #355e8410,inset 0 1px 2px #fff!important}
+.cp-water-ring-bubble{background:radial-gradient(ellipse at 15% 0%,#fff,transparent 60%),linear-gradient(150deg,#e7f5ff,#a7d1f4)!important;border:1.5px solid #fff!important;box-shadow:0 5px 17px #357fc34d,inset 0 2px 3px #fff!important}
+@media(prefers-reduced-transparency:reduce){#tab-overview .debt-overview-card,#tab-budget>.card:has(#budgetChart){background:#f6faff!important}.cp-water-ring-bubble{background:#fff!important}}
+</style>
 </head>
 <body>
 
@@ -3608,7 +3627,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       const rgb=color.slice(1).match(/../g)?.map(v=>parseInt(v,16));
       if(!rgb||rgb.length!==3)return null;
       // Deep Ocean material profile: stronger absorption, cool transmission and bright caustics.
-      const tint=rgb.map((v,j)=>Math.round(v*.83+[12,62,112][j]*.17));
+      const tint=rgb.map((v,j)=>Math.round(v*.88+[5,40,83][j]*.12));
       for(let py=0;py<size;py++)for(let px=0;px<size;px++){
         const dx=px+.5-c,dy=py+.5-c,d=Math.hypot(dx,dy),u=(d-mid)/t;
         if(d===0||Math.abs(u)>1.08)continue;
@@ -3618,13 +3637,13 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         const caustic=Math.exp(-Math.pow((u+.68)*9,2))*(.45+.55*Math.max(0,dy/d));
         const edge=Math.exp(-Math.pow((Math.abs(u)-.91)*13,2));
         const light=Math.max(0,-.35*nx-.50*ny+.79*z);
-        const white=Math.min(.94,.52*spec+.62*fresnel+.74*caustic);
-        const shade=.57+.39*light-.14*edge;
+        const white=Math.min(.98,.82*spec+.72*fresnel+.88*caustic);
+        const shade=.42+.54*light-.15*edge;
         const k=(py*size+px)*4;
         for(let j=0;j<3;j++)data[k+j]=Math.round(Math.min(255,tint[j]*shade*(1-white)+255*white));
         // Tinted transmissive body with a deeper core and bright optical rim.
         const coverage=Math.min(1,Math.max(0,(1-Math.abs(u))*t+.65));
-        data[k+3]=Math.round(255*coverage*Math.min(.96,.69+.17*fresnel+.14*edge+.16*spec+.12*caustic));
+        data[k+3]=Math.round(255*coverage*Math.min(.98,.82+.10*fresnel+.10*edge+.12*spec+.10*caustic));
       }
       ctx.putImageData(image,0,0);if(cache.size>=24)cache.clear();
       const result={canvas,c,ro};cache.set(key,result);return result;
@@ -3701,7 +3720,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       for(let j=0;j<=steps;j++){
         const u=j/steps,v=a+span*u;
         const envelope=full?1:Math.sin(Math.PI*u);
-        let displacement=motion?(.055*Math.sin(v*7-seconds*2.0)+.038*Math.sin(v*13+seconds*1.5))*envelope:0;
+        let displacement=motion?(.085*Math.sin(v*5-seconds*1.5)+.045*Math.sin(v*11+seconds*1.2))*envelope:0;
         if(motion)for(const w of waves){
           const age=Math.max(0,(now-w.time)*.001);
           if(age>1.9)continue;
@@ -3715,7 +3734,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       }
       mean/=steps;
       // Keep approximately the same liquid cross-sectional area throughout sloshing.
-      const base=ri+t*.24;
+      const base=ri+t*.20;
       let areaCorrection=0;
       for(let j=0;j<=steps;j++){const d=t*(radii[j]-mean);areaCorrection+=d*d*(j===0||j===steps?.5:1);}
       areaCorrection/=steps;
@@ -3763,6 +3782,28 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         }
       }
     }
+    function cpWaterReferenceCaustics(ctx,x,y,ri,ro,a,b,time,color,moving){
+      const t=ro-ri,span=b-a,mid=(ri+ro)/2;
+      if(t<5||span<.12)return;
+      const count=Math.min(5,Math.max(1,Math.ceil(span*1.25)));
+      for(let k=0;k<count;k++){
+        const phase=(k+.55)/count,angle=a+span*phase;
+        const width=Math.min(span*.19,t/Math.max(mid,1)*.7);
+        const drift=moving?.20*Math.sin(time*.8+k*2.3):0;
+        const cross=.65+.13*Math.sin(angle*4+time*.8+k);
+        const r=ri+t*cross;
+        const px=x+r*Math.cos(angle),py=y+r*Math.sin(angle);
+        ctx.save();ctx.translate(px,py);ctx.rotate(angle+Math.PI/2+drift);
+        const length=Math.max(2,Math.min(t*.9,width*mid)),height=t*.16;
+        const g=ctx.createLinearGradient(-length,0,length,0);
+        g.addColorStop(0,'rgba(209,251,255,0)');g.addColorStop(.34,'rgba(209,251,255,.32)');g.addColorStop(.58,'rgba(244,255,255,.85)');g.addColorStop(1,'rgba(209,251,255,0)');
+        ctx.beginPath();ctx.moveTo(-length,height*.7);ctx.bezierCurveTo(-length*.35,-height*1.3,length*.28,height*.85,length,-height*.55);
+        ctx.moveTo(-length*.15,-height*.03);ctx.quadraticCurveTo(length*.15,-height*1.3,length*.56,-height*1.4);
+        ctx.lineCap='round';ctx.lineWidth=Math.max(1,t*.055);ctx.strokeStyle=g;ctx.stroke();
+        ctx.lineWidth=Math.max(.5,t*.019);ctx.strokeStyle='rgba(240,255,255,.52)';ctx.stroke();
+        ctx.restore();
+      }
+    }
     function cpPureWaterArc(chart,arc,index,ctx){
       const {x,y,innerRadius:ri,outerRadius:ro,startAngle,endAngle}=arc;
       const span=endAngle-startAngle,t=ro-ri,mid=(ri+ro)/2;
@@ -3808,9 +3849,9 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         shell.quadraticCurveTo(...P(ro,a),...P(ro,a+ao));shell.closePath();
       }
       const glass=ctx.createRadialGradient(x,y,ri,x,y,ro);
-      glass.addColorStop(0,hexToRGBA(color,.34));glass.addColorStop(.10,'#ffffffb8');
-      glass.addColorStop(.25,hexToRGBA(color,.10));glass.addColorStop(.70,hexToRGBA(color,.045));
-      glass.addColorStop(.93,'#ffffffca');glass.addColorStop(1,hexToRGBA(color,.38));
+      glass.addColorStop(0,hexToRGBA(color,.62));glass.addColorStop(.07,'#eafafff0');
+      glass.addColorStop(.15,hexToRGBA(color,.20));glass.addColorStop(.48,hexToRGBA(color,.055));glass.addColorStop(.82,hexToRGBA(color,.11));
+      glass.addColorStop(.95,'#ffffffef');glass.addColorStop(1,hexToRGBA(color,.55));
       ctx.fillStyle=glass;ctx.fill(shell);
       const surface=cpWaterSloshSurface(chart,index,ri,ro,a,b,startAngle,seconds,now,full);
       const liquid=new Path2D();
@@ -3828,6 +3869,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
         ctx.fillStyle=g;ctx.fillRect(x-ro,y-ro,ro*2,ro*2);
       }
       if(moving)cpWaterInternalFlow(chart,ctx,index,x,y,ri,ro,a,b,startAngle,seconds,now,color,full);
+      cpWaterReferenceCaustics(ctx,x,y,ri,ro,a,b,moving?seconds:0,color,moving);
       // Sparse suspended microbubbles, confined to liquid and scaled to small segments.
       if(t>12&&span>.35){
         const count=Math.min(4,Math.floor(span*1.5));
@@ -3842,10 +3884,14 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
       // One physical-looking water-air interface, rather than decorative ripple stripes.
       ctx.beginPath();
       surface.forEach((p,j)=>{const pt=P(p.r,p.angle);if(j===0)ctx.moveTo(...pt);else ctx.lineTo(...pt);});
-      ctx.strokeStyle=hexToRGBA(color,.65);ctx.lineWidth=Math.max(.9,t*.085);ctx.stroke();
-      ctx.strokeStyle='rgba(235,252,255,.90)';ctx.lineWidth=Math.max(.65,t*.035);ctx.stroke();
-      ctx.strokeStyle=hexToRGBA(color,.62);ctx.lineWidth=1.25;ctx.stroke(shell);
-      ctx.strokeStyle='rgba(255,255,255,.80)';ctx.lineWidth=.65;ctx.stroke(shell);
+      ctx.strokeStyle=hexToRGBA(color,.76);ctx.lineWidth=Math.max(1.4,t*.12);ctx.stroke();
+      ctx.strokeStyle='rgba(222,249,255,.62)';ctx.lineWidth=Math.max(1,t*.07);ctx.stroke();
+      ctx.strokeStyle='rgba(250,255,255,.96)';ctx.lineWidth=Math.max(.65,t*.026);ctx.stroke();
+      // Directional shell edge lights suggest the thick transparent wall in the reference.
+      const rim=ctx.createLinearGradient(x-ro,y-ro,x+ro,y+ro);
+      rim.addColorStop(0,'#ffffff');rim.addColorStop(.28,'#e3f7fff5');rim.addColorStop(.48,hexToRGBA(color,.58));rim.addColorStop(.74,'#bfeaffcf');rim.addColorStop(1,'#ffffff');
+      ctx.strokeStyle=hexToRGBA(color,.72);ctx.lineWidth=2.6;ctx.stroke(shell);
+      ctx.strokeStyle=rim;ctx.lineWidth=1.5;ctx.stroke(shell);
       const ripple=chart._cpWaterRipple;
       if(ripple?.index===index&&ripple.amplitude>0){
         const angle=a+(b-a)*ripple.position,spread=Math.min((b-a)*.24,.22),lo=Math.max(a,angle-spread),hi=Math.min(b,angle+spread);
@@ -4248,7 +4294,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
                 responsive: true,
                 maintainAspectRatio: true,
                 layout: { padding: 12 },
-                cutout: '66%',
+                cutout: '62%',
                 animation: cpOceanChartAnimation(),
                 plugins: {
                     legend: { display: false },
@@ -4354,7 +4400,7 @@ body::before{background:radial-gradient(ellipse at 4% 0%,#dce9fb,transparent 52%
                 responsive: true,
                 maintainAspectRatio: true,
                 layout: { padding: 12 },
-                cutout: '66%',
+                cutout: '62%',
                 animation: cpOceanChartAnimation(),
                 plugins: {
                     legend: { display: false },
