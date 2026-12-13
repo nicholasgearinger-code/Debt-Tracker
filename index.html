@@ -3730,7 +3730,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const sorted=list.map(p=>p.cpu).sort((a,b)=>a-b);
       const p95=sorted[Math.ceil(sorted.length*.95)-1];
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 25.8 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
+      panel.textContent='PHASE 25.8.1 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -7163,11 +7163,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 rgb=mix(a.rgb*a.a,b.rgb*b.a,t)/max(.001,mix(a.a,b.a,t));
           // Apply only the change in light response, not a second baked highlight.
           // Subtract the interpolated sample-time response to avoid double lighting.
-          if(motionEnabled>.5&&opticalClock.w>.5){
+          if(opticalClock.w>.5){
             vec2 p=(uv-opticalGeom.xy)*opticalGeom.zw;
             vec4 field=texture2D(motionField,uv);
-            float interior=smoothstep(.45,.88,field.b)*smoothstep(.55,.93,alpha);
-            float surface=field.a;
+            // Lighting is independent of the history warp confidence.
+            float silhouette=smoothstep(.55,.93,alpha);
+            float radial=abs(length(p)-(liveGeometryInfo.x-liveGeometryInfo.y));
+            float cavity=1.-smoothstep(.72,.98,radial/max(1.,liveGeometryInfo.y));
+            float geometric=liveGeometryInfo.w>.5?cavity:0.;
+            float interior=max(motionEnabled>.5?smoothstep(.45,.88,field.b):0.,geometric*.85)*silhouette;
+            float surface=motionEnabled>.5?field.a:0.;
             float present=opticalLobe(p,opticalClock.x);
             float baked=mix(opticalLobe(p,opticalClock.y),opticalLobe(p,opticalClock.z),blend);
             float delta=clamp(present-baked,-.35,.35);
@@ -7302,7 +7307,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,geometryReady?t.geometryTex:t.tex);
             gl.uniform4f(program.opticalGeom,(a.x-item.dx)/item.dw,1-(a.y-item.dy)/item.dh,item.dw,item.dh);
             const now=(chart._cpOpticalFrameTime*.001)%300;
-            gl.uniform4f(program.opticalClock,now,t.previousOpticalTime??now,t.opticalTime??now,valid?1:0);
+            gl.uniform4f(program.opticalClock,now,t.previousOpticalTime??now,t.opticalTime??now,geometryReady||valid?1:0);
             gl.uniform4f(program.indirectBounds,item.dx/chart.width,item.dy/chart.height,item.dw/chart.width,item.dh/chart.height);
             const live=cpReceiverMotion(a,chart._cpOpticalFrameTime),old=t.previousReceiverMotion||live,next=t.receiverMotion||live;
             const bx=old[0]*(1-f)+next[0]*f,by=old[1]*(1-f)+next[1]*f;
@@ -7321,7 +7326,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.viewport(0,0,w,h);ctx.save();
         try{ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='medium';cpProfileStage('copy',()=>ctx.drawImage(canvas,0,0,chart.width,chart.height));}finally{ctx.restore();}
         for(const [i,t] of batch.tiles)if(i>=arcs.length){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);gl.deleteTexture(t.historyTex);gl.deleteFramebuffer(t.historyFb);if(t.motionTex)gl.deleteTexture(t.motionTex);if(t.geometryTex)gl.deleteTexture(t.geometryTex);batch.tiles.delete(i);}
-        chart.canvas.dataset.chamberPipeline='gpu-batch';chart.canvas.dataset.motionMode=program.warp?'live indirect illumination':'blend fallback';chart.canvas.dataset.motionFields=String(batch.items.filter(i=>i.tile.motionValid).length)+'/'+batch.items.length;return true;
+        chart.canvas.dataset.chamberPipeline='gpu-batch';chart.canvas.dataset.motionMode=program.warp?'frame-synchronous lighting':'blend fallback';chart.canvas.dataset.motionFields=String(batch.items.filter(i=>i.tile.motionValid).length)+'/'+batch.items.length;return true;
       }catch(e){chart._cpBatchDisabled=true;chart.canvas.dataset.chamberPipeline='fallback';console.warn('ClearPath GPU batch fallback',e);return false;}
       finally{chart._cpBatchActive=null;gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE0);}
     }
@@ -7389,8 +7394,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             liveCount++;
           }
           dx=Math.max(-3,Math.min(3,dx));dy=Math.max(-3,Math.min(3,dy));
-          const fade=Math.min(1,elapsed*7);
-          ctx.globalAlpha=.13*fade*gain*cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
+          // Constant correction envelope avoids pulsing each time a photon cache
+          // is refreshed. Smoothly converge the presentation offset instead.
+          const prev=arc._cpCausticPresented;
+          const dt=prev?Math.max(0,Math.min(.1,(now-prev.time)*.001)):.033;
+          const k=1-Math.exp(-dt/.045);
+          const state=arc._cpCausticPresented={x:prev?prev.x+(dx-prev.x)*k:dx,y:prev?prev.y+(dy-prev.y)*k:dy,gain:prev?prev.gain+(gain-prev.gain)*k:gain,time:now};
+          dx=state.x;dy=state.y;
+          ctx.globalAlpha=.13*state.gain*cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
           ctx.drawImage(l.canvas,l.x+dx,l.y+dy,l.w,l.h);count++;
         }
       }finally{ctx.restore();}
@@ -7692,6 +7703,18 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         chart._cpOpticalFrameId=(chart._cpOpticalFrameId||0)+1;
         const arcs=chart.getDatasetMeta(0).data,arc=arcs.find(a=>a.outerRadius>0);
         if(!arc)return;
+        // Advance the shared shallow-water state before either the receiver
+        // or material pass. Later steps at this same timestamp consume no dt.
+        if(chart._cpOpticalQuality===0&&!cpWaterMotion.matches){
+          for(const a of arcs){
+            if(!a._cpGravity||!a._cpNonlinearLiquid)continue;
+            const mid=(a.outerRadius+a.innerRadius)*.5,half=(a.outerRadius-a.innerRadius)*.5;
+            const span=a.endAngle-a.startAngle;
+            if(half<=0||span<=0)continue;
+            const gap=span>=Math.PI*2-.0001?0:Math.min(span*.12,1.6/Math.max(mid,1));
+            cpLiquidStep(a,mid,half,a.startAngle+gap,Math.min(Math.PI*2,span-2*gap),a._cpGravity.level,chart._cpOpticalFrameTime,true,[],gap);
+          }
+        }
         const {ctx}=chart,{x,y,outerRadius,innerRadius}=arc;
         ctx.save();ctx.beginPath();ctx.arc(x,y,(outerRadius+innerRadius)/2,0,Math.PI*2);
         ctx.lineWidth=Math.max(1,outerRadius-innerRadius);ctx.strokeStyle='rgba(150,175,200,.08)';ctx.stroke();ctx.restore();
