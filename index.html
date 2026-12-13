@@ -4342,9 +4342,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const fragment=`
         precision mediump float;
         varying mediump vec2 uv;
-        uniform sampler2D scene,smallBloom,wideBloom;
+        uniform sampler2D scene,smallBloom,wideBloom,temporalScene;
         uniform vec2 stepUV,sourceTexel;
-        uniform float mode,historyWeight;
+        uniform float mode,historyWeight,temporalReady;
         ${CP_OCEAN_DISPLAY_GLSL}
         vec3 extract(vec4 c){
           // Scene storage is linear and premultiplied; never apply alpha twice.
@@ -4394,6 +4394,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             sum+=tap.rgb*w;total+=w;
           }
           src.rgb=sum/total;
+          vec4 temporal=texture2D(temporalScene,uv);
+          float agree=exp(-abs(temporal.a-src.a)*32.)*exp(-length(temporal.rgb-src.rgb)/(.08+length(src.rgb)));
+          src.rgb=mix(src.rgb,temporal.rgb,.38*temporalReady*agree);
           vec3 b=texture2D(smallBloom,uv).rgb*.78+texture2D(wideBloom,uv).rgb*.36;
           float bloomAlpha=clamp(max(b.r,max(b.g,b.b))*.8,0.,.35);
           float a=src.a+(1.-src.a)*bloomAlpha;
@@ -4406,7 +4409,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         vs=shader(gl.VERTEX_SHADER,vertex);fs=shader(gl.FRAGMENT_SHADER,fragment);
         p=gl.createProgram();gl.attachShader(p,vs);gl.attachShader(p,fs);gl.linkProgram(p);
         if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
-        const loc={};for(const n of ['scene','smallBloom','wideBloom','stepUV','sourceTexel','mode','historyWeight'])loc[n]=gl.getUniformLocation(p,n);
+        const loc={};for(const n of ['scene','smallBloom','wideBloom','stepUV','sourceTexel','mode','historyWeight','temporalScene','temporalReady'])loc[n]=gl.getUniformLocation(p,n);
         return {program:p,position:gl.getAttribLocation(p,'aPosition'),loc,type:half.HALF_FLOAT_OES,linear,targets:null,size:0};
       }catch(e){if(p)gl.deleteProgram(p);return null;}
       finally{if(vs)gl.deleteShader(vs);if(fs)gl.deleteShader(fs);}
@@ -4436,7 +4439,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(true);
       gl.disableVertexAttribArray(gpu.position);gl.disableVertexAttribArray(gpu.meshPosition);gl.disableVertexAttribArray(gpu.meshNormal);
       gl.useProgram(h.program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(h.position);gl.vertexAttribPointer(h.position,2,gl.FLOAT,false,0,0);
-      gl.uniform1i(L.scene,0);gl.uniform1i(L.smallBloom,1);gl.uniform1i(L.wideBloom,2);
+      gl.uniform1i(L.scene,0);gl.uniform1i(L.smallBloom,1);gl.uniform1i(L.wideBloom,2);gl.uniform1i(L.temporalScene,6);gl.uniform1f(L.temporalReady,0);
+      gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,null);
       gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
       function pass(src,dst,mode,dx=0,dy=0){
         gl.bindFramebuffer(gl.FRAMEBUFFER,dst?dst.fb:null);const n=dst?dst.n:size;gl.viewport(0,0,n,n);
@@ -4447,8 +4451,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       }
       // Per-chamber ping-pong history, never shared between differently sized arcs.
       let source=t.scene;
+      const historySize=Math.max(64,Math.ceil(size*.75));
       let history=arc._cpHDRHistory;
-      if(history&&(history.owner!==h||history.key!==key||history.n!==size)){
+      if(history&&(history.owner!==h||history.key!==key||history.n!==historySize)){
         if(history.owner===h)for(const q of history.targets){gl.deleteTexture(q.tex);gl.deleteFramebuffer(q.fb);}
         history=null;arc._cpHDRHistory=null;
       }
@@ -4456,17 +4461,17 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const targets=[];
         try{
           for(let i=0;i<2;i++){
-            const tex=gl.createTexture(),fb=gl.createFramebuffer();targets.push({tex,fb,n:size});
+            const tex=gl.createTexture(),fb=gl.createFramebuffer();targets.push({tex,fb,n:historySize});
             gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
             gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,h.linear?gl.LINEAR:gl.NEAREST);
             gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,h.linear?gl.LINEAR:gl.NEAREST);
             gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,h.type,null);
+            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,historySize,historySize,0,gl.RGBA,h.type,null);
             gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
             if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('history target');
             gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
           }
-          history=arc._cpHDRHistory={owner:h,key,n:size,targets,i:0,frame:-1,now:-1};
+          history=arc._cpHDRHistory={owner:h,key,n:historySize,targets,i:0,frame:-1,now:-1};
         }catch(e){for(const q of targets){gl.deleteTexture(q.tex);gl.deleteFramebuffer(q.fb);}}
       }
       if(history){
@@ -4482,7 +4487,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       pass(source,t.c,0);pass(t.c,t.d,1,1/t.c.n,0);pass(t.d,t.c,1,0,1/t.d.n);
       gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,t.a.tex);
       gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,t.c.tex);
-      pass(source,null,2);
+      gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,source.tex);gl.uniform1i(L.temporalScene,6);gl.uniform1f(L.temporalReady,history?1:0);
+      pass(t.scene,null,2);
+      gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,null);
       gl.disableVertexAttribArray(h.position);gl.activeTexture(gl.TEXTURE0);
     }
     // 14.6: forward GPU ray splats on a quarter-resolution receiver.
@@ -4776,7 +4783,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const externalStart=vsSrc.indexOf('          float startSign=signedSurface(center+p1);');
       // 19.7.3: differentiate the actual receiver mapping with neighboring
       // rays sharing the same emitter sample and Fresnel branch sequence.
-      const externalHeader=vsSrc.slice(0,vsSrc.indexOf('        void main(){')).replace('varying mediump vec2 beamAxis;','varying mediump vec2 beamAxis;\n        varying mediump vec2 footprintShape;\n        uniform float reflectedPass;');
+      const externalHeader=vsSrc.slice(0,vsSrc.indexOf('        void main(){')).replace('varying mediump vec2 beamAxis;','varying mediump vec2 beamAxis;\n        varying mediump vec2 footprintShape;\n        uniform float reflectedPass,sampleSide;');
       const externalVS=externalHeader+`
         bool receiverRay(vec2 uv,out vec2 hit,out vec3 flux,out float surfaceEvents){
           surfaceEvents=0.;
@@ -4902,7 +4909,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           bool oky=receiverRay(uv+vec2(0.,sy),hy,unused,ey);
           if(okx&&oky&&abs(ex-events)<.5&&abs(ey-events)<.5){
             // Receiver mapping Jacobian in physical tile coordinates.
-            vec2 dx=(hx-hit)/sx/64.,dy=(hy-hit)/sy/64.;
+            vec2 dx=(hx-hit)/sx/sampleSide,dy=(hy-hit)/sy/sampleSide;
             // Reject discontinuous path derivatives instead of treating them as folds.
             float limit=shape.y*.32;
             float coherence=1.-smoothstep(limit,limit*3.,max(length(dx),length(dy)));
@@ -4923,7 +4930,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             flux*=16./max(longPx*shortPx,2.);
             // Relative contraction of the launch patch on the receiver. Favor
             // genuine liquid-interface paths, retaining a weaker glass-only field.
-            float launchArea=max(.001,shape.x*shape.w*shape.y*1.84/4096.);
+            float launchArea=max(.001,shape.x*shape.w*shape.y*1.84/(sampleSide*sampleSide));
             float mappedArea=abs(dx.x*dy.y-dx.y*dy.x);
             float contraction=launchArea/max(mappedArea,launchArea*.16);
             float focus=smoothstep(1.05,4.5,contraction);
@@ -5076,7 +5083,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         let external=null;try{external=link(externalVS,externalFS);}catch(e){console.warn('ClearPath external photon fallback',e);}
         const locations=(p,names)=>Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(p,n)]));
         const samples=gl.createBuffer(),tex=gl.createTexture(),fb=gl.createFramebuffer();
-        return {trace,resolve,external,externalPos:external?gl.getAttribLocation(external,'sampleUV'):-1,externalLoc:external?locations(external,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady','reflectedPass']):null,samples,tex,fb,insideTex:gl.createTexture(),insideFB:gl.createFramebuffer(),insideN:0,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','photonLayer','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase','receiverMode'])};
+        return {trace,resolve,external,externalPos:external?gl.getAttribLocation(external,'sampleUV'):-1,externalLoc:external?locations(external,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady','reflectedPass','sampleSide']):null,samples,tex,fb,insideTex:gl.createTexture(),insideFB:gl.createFramebuffer(),insideN:0,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','photonLayer','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase','receiverMode'])};
       }catch(e){return null;}
     }
     function cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,start,span,time,motion,level,profile){
@@ -5119,7 +5126,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         // Normalize sample density by chamber arc area so adaptive tessellation
         // does not arbitrarily change the energy deposited on the receiver.
         gl.uniform1f(c.t.sampleWeight,Math.min(1.6,Math.max(.35,(radius*span*32)/Math.max(c.count,1))));
-        for(const light of CP_OCEAN_AREA_LIGHTS){
+        if(!c.external)for(const light of CP_OCEAN_AREA_LIGHTS){
           gl.uniform3f(c.t.sourceAxis,...light.axis);gl.uniform2f(c.t.sourceHalf,...light.half);
           gl.uniform3f(c.t.sourceRadiance,...light.radiance);gl.uniform1f(c.t.photonLayer,0);gl.drawArrays(gl.POINTS,0,c.count);
         }
@@ -5128,33 +5135,39 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         // remains available if compilation or the new draw fails.
         if(c.external){
           const L=c.externalLoc;
-          if(!c.externalSamples){
-            const data=new Float32Array(4096*4);
-            for(let j=0;j<4096;j++){
-              const row=j>>6,col=j&63;
+          // Area-based photon budget: retain full sampling for large chambers.
+          const side=Math.max(24,Math.min(64,Math.ceil(64*Math.sqrt(Math.min(1,span/3.2)))));
+          const count=side*side;
+          c.sampleBuffers ||= new Map();
+          if(!c.sampleBuffers.has(side)){
+            const data=new Float32Array(count*4);
+            for(let j=0;j<count;j++){
+              const row=Math.floor(j/side),col=j%side;
               const hash=v=>{const z=Math.sin(v*127.1+311.7)*43758.5453;return z-Math.floor(z);};
-              data.set([(row+.15+.70*hash(j+1))/64,(col+.15+.70*hash(j+4097))/64,((col+row*17)%64+.15+.70*hash(j+8193))/64,((row+col*29)%64+.15+.70*hash(j+12289))/64],j*4);
+              data.set([(row+.15+.70*hash(j+1))/side,(col+.15+.70*hash(j+4097))/side,hash(j+8193),hash(j+12289)],j*4);
             }
-            c.externalSamples=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,c.externalSamples);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+            if(c.sampleBuffers.size>=12){const oldest=c.sampleBuffers.keys().next().value;gl.deleteBuffer(c.sampleBuffers.get(oldest));c.sampleBuffers.delete(oldest);}
+            const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);c.sampleBuffers.set(side,buf);
           }
-          gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(c.external);gl.bindBuffer(gl.ARRAY_BUFFER,c.externalSamples);
+          gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(c.external);gl.bindBuffer(gl.ARRAY_BUFFER,c.sampleBuffers.get(side));
           gl.enableVertexAttribArray(c.externalPos);gl.vertexAttribPointer(c.externalPos,4,gl.FLOAT,false,0,0);
           gl.uniform4f(L.shape,radius,h,start,span);gl.uniform2f(L.tile,extent,n/(2*extent));gl.uniform2f(L.clock,time,motion?1:0);
           gl.uniform1f(L.level,level*scale);gl.uniform3f(L.dye,...rgb);gl.uniform4fv(L['surfaceProfile[0]'],profile);
           gl.uniform1i(L.uGPUWater,4);gl.uniform1f(L.uGPUWaterReady,gpu.currentWater?1:0);
-          gl.uniform1f(L.sampleWeight,Math.min(1.6,Math.max(.35,radius*span*32/4096)));
+          gl.uniform1f(L.sampleWeight,Math.min(1.6,Math.max(.35,radius*span*32/4096))*4096/count);
+          gl.uniform1f(L.sampleSide,side);
           gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
           for(const light of CP_OCEAN_AREA_LIGHTS){
             gl.uniform3f(L.sourceAxis,...light.axis);gl.uniform2f(L.sourceHalf,...light.half);
             gl.uniform3f(L.sourceRadiance,...light.radiance);
-            gl.uniform1f(L.reflectedPass,0);gl.drawArrays(gl.POINTS,0,4096);
-            gl.uniform1f(L.reflectedPass,1);gl.drawArrays(gl.POINTS,0,4096);
+            gl.uniform1f(L.reflectedPass,0);gl.drawArrays(gl.POINTS,0,count);
+            gl.uniform1f(L.reflectedPass,1);gl.drawArrays(gl.POINTS,0,count);
           }
           gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.externalPos);
           if(gl.getError()!==gl.NO_ERROR){
             gl.deleteProgram(c.external);c.external=null;
             // Restore legacy receiver deposits in the same frame.
-            gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(c.trace);gl.bindBuffer(gl.ARRAY_BUFFER,c.samples);
+            gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(c.trace);gl.uniform1f(c.t.photonLayer,0);gl.bindBuffer(gl.ARRAY_BUFFER,c.samples);
             gl.enableVertexAttribArray(c.tracePos);gl.vertexAttribPointer(c.tracePos,4,gl.FLOAT,false,0,0);
             gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
             for(const light of CP_OCEAN_AREA_LIGHTS){
@@ -5164,7 +5177,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);
           }
         }
-        chart.canvas.dataset.externalCaustics=c.external?'split-reflection-caustics-16384':'legacy';
+        chart.canvas.dataset.externalCaustics=c.external?'adaptive-split-reflection':'legacy';
         chart.canvas.dataset.causticRange=c.receiverHDR?'half-float':'rgba8';
         chart.canvas.dataset.opticalFrame=String(chart._cpOpticalFrameId||0);
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);
@@ -5772,6 +5785,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 cpSceneBounce(vec3 origin,vec3 dir,float halfW,vec3 fallback){
             // Trace only the unobstructed interval before the receiver plane.
             float limit=dir.z<-.001?min(12.,max(0.,(-1.5-origin.z)/dir.z)):12.;
+            // Rays moving away from the entire annulus cannot hit neighboring glass.
+            if(origin.z>.80&&dir.z>=0.||origin.z<-.80&&dir.z<=0.)return fallback;
             float t=.018;vec4 g;vec3 dye;
             for(int j=0;j<24;j++){
               if(t>=limit)break;
