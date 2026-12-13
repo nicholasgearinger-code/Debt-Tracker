@@ -4444,6 +4444,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform vec2 sourceHalf;
         uniform vec3 dye;
         uniform float sampleWeight;
+        uniform vec4 surfaceProfile[24];
         varying mediump vec3 energy;
         ${CP_OCEAN_VOLUME_GLSL}
         float fresnelT(vec3 I,vec3 N,float eta){
@@ -4467,6 +4468,37 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         vec3 ellipseNormal(vec3 p,vec2 axes,vec2 radial){
           return normalize(vec3(radial*dot(p.xy,radial)/(axes.x*axes.x),p.z/(axes.y*axes.y)));
         }
+        // Sample the same horizontal surface and flow state as the visible volume.
+        vec4 profileAt(float x){
+          float q=clamp(.5+.5*x/max(shape.x/shape.y+1.,.001),0.,1.)*23.;
+          vec4 v=vec4(0.);
+          for(int i=0;i<24;i++)v+=surfaceProfile[i]*max(0.,1.-abs(q-float(i)));
+          return v;
+        }
+        float freeSurface(vec3 p){
+          vec4 profile=profileAt(p.x);
+          float t=clock.x*clock.y;
+          float phaseA=p.x*2.35-t*1.75;
+          float phaseB=p.x*3.8+t*1.12+.45*sin(phaseA);
+          float swell=clock.y*(.035*sin(phaseA)+.016*sin(2.*phaseA+.65)+.018*sin(phaseB));
+          float tilt=.39+clock.y*.045*sin(p.x*1.8-t*1.25);
+          float bend=.055+.022*clock.y*cos(phaseB);
+          float phase=p.x*2.8-t*1.36+.35*sin(phaseA);
+          float cap=0.;
+          for(int i=0;i<3;i++){
+            float j=float(i),k=6.2+j*3.1,kz=(i==1?-1.:1.)*(2.1+j*.65);
+            float K=length(vec2(k,kz)),omega=sqrt(2.4*K+.045*K*K*K);
+            float amp=.022/(1.+j*.85)*exp(-.006*K*K)*(1.+.35*min(1.,abs(profile.y)));
+            cap+=amp*sin(k*(p.x-profile.z*.42)+kz*p.z-omega*t+j*2.17);
+          }
+          float radialU=length(p.xy)-shape.x/shape.y;
+          float limit=.71*sqrt(max(0.,1.-radialU*radialU));
+          float wallDistance=min(max(0.,1.-abs(radialU)),max(0.,limit-abs(p.z)));
+          float rise=.1645448*exp(-wallDistance/.19);
+          return level/shape.y+profile.x+profile.w+swell+tilt*p.z+bend*p.z*p.z
+            +.037*clock.y*(sin(phase+1.9*p.z)-sin(phase))+cap*clock.y-rise;
+        }
+        float signedSurface(vec3 p){return p.y-freeSurface(p);}
         void main(){
           float radius=shape.x,h=shape.y;
           float a=shape.z+shape.w*sampleUV.x;
@@ -4499,10 +4531,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 n1=ellipseNormal(p1,innerAxes,radial);
           // The actual water path is measured below the animated free surface.
           // Air-filled regions use the air index and zero dye absorption.
-          float wave=(.10*sin(a*7.+clock.x*1.2)+.035*sin(a*13.-clock.x*.8))*clock.y;
-          float surface=level/h+wave;
-          float y1=radius*radial.y/h+p1.y;
-          bool wetStart=y1>surface;
+          vec3 center=vec3(radial*radius/h,0.);
+          float startSign=signedSurface(center+p1);
+          bool wetStart=startSign>0.;
           float medium=wetStart?1.333:1.;
           vec3 w=refract(g,n1,1.46/medium);
           if(dot(w,w)<.01)return;
@@ -4510,11 +4541,31 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           if(t2<=.001)return;
           // Resolve a crossing of the water/air interface before the rear wall.
           float waterLength=wetStart?t2:0.;
-          float crossing=(surface-y1)/(abs(w.y)>.00001?w.y:.00001);
+          float crossing=-1.;
+          // Find the first sign change along the actual curved free surface,
+          // then refine the intersection. Bounded work for mobile GPUs.
+          float prevT=.001,prevSign=startSign;
+          for(int j=1;j<=4;j++){
+            float q=t2*float(j)/4.;
+            float signNow=signedSurface(center+p1+w*q);
+            if(crossing<0.&&signNow*prevSign<=0.){
+              float lo=prevT,hi=q;
+              for(int k=0;k<5;k++){
+                float m=(lo+hi)*.5;
+                if(signedSurface(center+p1+w*m)*prevSign>0.)lo=m;else hi=m;
+              }
+              crossing=(lo+hi)*.5;
+            }
+            prevT=q;prevSign=signNow;
+          }
           float throughput=fresnelT(incident,n0,1./1.46)*fresnelT(g,n1,1.46/medium);
           vec3 p2=p1+w*t2;
           if(crossing>.002&&crossing<t2-.002){
-            vec3 freeNormal=normalize(vec3(-.10*cos(a*7.+clock.x*1.2)*clock.y,-1.,.08*clock.y));
+            vec3 at=center+p1+w*crossing;
+            float e=.025;
+            float sx=(freeSurface(at+vec3(e,0.,0.))-freeSurface(at-vec3(e,0.,0.)))/(2.*e);
+            float sz=(freeSurface(at+vec3(0.,0.,e))-freeSurface(at-vec3(0.,0.,e)))/(2.*e);
+            vec3 freeNormal=normalize(vec3(sx,-1.,sz));
             if(dot(w,freeNormal)>0.)freeNormal=-freeNormal;
             float nextMedium=wetStart?1.:1.333;
             vec3 nextRay=refract(w,freeNormal,medium/nextMedium);
@@ -4651,10 +4702,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const trace=link(vsSrc,fsSrc),resolve=link(quadVS,quadFS);
         const locations=(p,names)=>Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(p,n)]));
         const samples=gl.createBuffer(),tex=gl.createTexture(),fb=gl.createFramebuffer();
-        return {trace,resolve,samples,tex,fb,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','dye']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase'])};
+        return {trace,resolve,samples,tex,fb,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','dye','surfaceProfile[0]']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase'])};
       }catch(e){return null;}
     }
-    function cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,start,span,time,motion,level){
+    function cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,start,span,time,motion,level,profile){
       const {gl,caustics:c,canvas,buffer}=gpu;if(!c)return false;
       const {x,y,innerRadius:ri,outerRadius:ro}=arc,h=(ro-ri)*.5*scale,radius=(ro+ri)*.5*scale;
       try{
@@ -4679,7 +4730,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.bindTexture(gl.TEXTURE_2D,null);gl.disable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.disableVertexAttribArray(gpu.position);gl.disableVertexAttribArray(gpu.meshPosition);gl.disableVertexAttribArray(gpu.meshNormal);
         gl.useProgram(c.trace);gl.bindBuffer(gl.ARRAY_BUFFER,c.samples);gl.enableVertexAttribArray(c.tracePos);gl.vertexAttribPointer(c.tracePos,4,gl.FLOAT,false,0,0);
-        gl.uniform4f(c.t.shape,radius,h,start,span);gl.uniform2f(c.t.tile,extent,6.5);gl.uniform2f(c.t.clock,time,motion?1:0);gl.uniform1f(c.t.level,level*scale);gl.uniform3f(c.t.dye,...rgb);
+        gl.uniform4f(c.t.shape,radius,h,start,span);gl.uniform2f(c.t.tile,extent,6.5);gl.uniform2f(c.t.clock,time,motion?1:0);gl.uniform1f(c.t.level,level*scale);gl.uniform3f(c.t.dye,...rgb);gl.uniform4fv(c.t['surfaceProfile[0]'],profile);
         gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
         // Normalize sample density by chamber arc area so adaptive tessellation
         // does not arbitrarily change the energy deposited on the receiver.
@@ -5438,7 +5489,26 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         const liquidField=cpLiquidStep(arc,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,gap);
         if(projection&&gpu.caustics){
-          if(cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,startAngle+gap,arcSpan,simTime,motion,gravity.level))return true;
+          const sim=arc._cpNonlinearLiquid;
+          const profile=sim.opticalProfile||(sim.opticalProfile=new Float32Array(CP_LIQUID_N*4));
+          for(let i=0;i<CP_LIQUID_N;i++){
+            const x=ro*(2*i/(CP_LIQUID_N-1)-1);
+            let theta=((Math.atan2(gravity.level,x)-startAngle-gap)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
+            if(!full&&theta>arcSpan)theta=theta-arcSpan<2*Math.PI-theta?arcSpan:0;
+            const phase=theta/Math.max(arcSpan,.001)*(full?2*Math.PI:Math.PI);
+            let modal=motion?(.065*Math.cos(phase*2)*Math.sin(simTime*1.7)+.035*Math.cos(phase*4)*Math.cos(simTime*2.3)):0;
+            for(let j=0;j<4;j++){
+              const k=j*4,age=waveUniform[k+1],strength=waveUniform[k+2];
+              if(!strength)continue;
+              const src=waveUniform[k]/Math.max(arcSpan,.001)*(full?2*Math.PI:Math.PI);
+              for(let n=1;n<=6;n++){
+                const mode=full?Math.cos(n*(phase-src)):Math.cos(n*phase)*Math.cos(n*src);
+                modal+=strength*.27*mode*Math.sin(Math.sqrt(10*n+.52*n*n*n)*age)*Math.exp(-age*(1.15+.065*n*n))/(1+.32*n);
+              }
+            }
+            profile.set([liquidField[i],sim.flux[i],sim.transport[i],Math.max(-.36,Math.min(.36,modal))*waveScale*.55],i*4);
+          }
+          if(cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,startAngle+gap,arcSpan,simTime,motion,gravity.level,profile))return true;
           gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         }
         gl.uniform1f(loc.uGravityLevel,gravity.level*scale*pixelScale);
