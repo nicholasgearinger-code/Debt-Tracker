@@ -3730,7 +3730,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const sorted=list.map(p=>p.cpu).sort((a,b)=>a-b);
       const p95=sorted[Math.ceil(sorted.length*.95)-1];
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 25.8.2 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
+      panel.textContent='PHASE 25.8.3 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -5558,6 +5558,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           uniform vec3 uColor;
           uniform float uTime,uFill,uMotion;
           uniform float uProjectionPass;
+          uniform float uLiveSpecularSplit;
           uniform float uHDR;
           ${CP_OCEAN_DISPLAY_GLSL}
           ${CP_OCEAN_VOLUME_GLSL}
@@ -6689,7 +6690,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 rr=reflect(ray,crestN);
               float F=cpDielectric(-dot(ray,crestN),1.333);
               vec3 reflectedLight=cpReflectedStudio(crestPoint,rr,true,innerAxes,outerAxes,radial,extinction);
-              water+=reflectedLight*F*surfaceBand*1.45;
+              water+=reflectedLight*F*surfaceBand*1.45*(1.-uLiveSpecularSplit*.65);
             }
             vec3 col=mix(air,water,wet);
             vec3 indirect=cpIndirectReceiver(p,normal,halfW);
@@ -6705,7 +6706,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 shellRadiance=cpVisibleReflection(reflected)*fresnel;
             vec3 rearRadiance=cpVisibleReflection(reflect(cavityRay,exitN));
             float rearMask=wet*rearF*exp(-lightPath*.45);
-            col+=crestRadiance*crestMask*1.35+shellRadiance*.80+
+            col+=crestRadiance*crestMask*1.35*(1.-uLiveSpecularSplit*.65)+shellRadiance*.80+
                  rearRadiance*rearMask*exp(-extinction*lightPath*.35)*.42;
             // Dielectric reflectance with a narrow polished softbox reflection.
             col=mix(col,environment(reflected),clamp(fresnel*(uMaterialMode>.5?.24:.78),0.,1.));
@@ -6732,7 +6733,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=mix(base,vec3(.65,.85,1.),.25)*meniscus*(.12+.38*surfaceLight);
             float crestSpark=pow(clamp(.5+.5*cos(phaseA+.6*sin(phaseB)),0.,1.),5.);
             col+=vec3(.76,.94,1.)*rim*.18+mix(brightTint,vec3(.92,1.,1.),.78)*meniscus*(.27+.48*crestSpark);
-            col+=vec3(.85,.97,1.)*surfaceBand*surfaceGlint*.20;
+            col+=vec3(.85,.97,1.)*surfaceBand*surfaceGlint*.20*(1.-uLiveSpecularSplit*.75);
             col+=mix(brightTint,vec3(.95,1.,1.),.68)*(waveLip*.16+rearMeniscus*(.17+.34*crestSpark));
             col+=vec3(.72,.93,1.)*surfaceBand*.075;
             float glassSeam=exp(-pow(abs((sdf+glassWidth*.58)/1.15),2.));
@@ -6760,7 +6761,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float rollMask=exp(-pow((u-rollCenter)*3.1,2.))*wet*smoothstep(.18,.65,thickness);
             vec3 rollRadiance=cpVisibleReflection(rollR)+vec3(.64,.90,1.)*rollLight;
             // Disable synthetic submerged roll until a physical interface is available.
-            float peakEnergy=max(0.,glintEnergy+crestEnergy);
+            float peakEnergy=max(0.,glintEnergy+crestEnergy*(1.-uLiveSpecularSplit*.75));
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
             float broadBevel=exp(-pow(abs((sdf+glassWidth)/max(1.4,halfW*.065)),2.));
             float broadFold=exp(-foldDistance*foldDistance*45.)*foldGate;
@@ -6860,7 +6861,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.deleteShader(vs);gl.deleteShader(fs);
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
         const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        const loc={};for(const name of ['uSize','uTileOrigin','uTileExtent','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uReceiverMotion','uSceneArcs[0]','uSceneDyes[0]','uSceneArcCount','uSceneArcIndex','uPathPhase','uOpticalQuality','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady','uPhotonAtlas','uPhotonReady','uPhotonExtent','uPhotonTexel'])loc[name]=gl.getUniformLocation(program,name);
+        const loc={};for(const name of ['uSize','uTileOrigin','uTileExtent','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uLiveSpecularSplit','uReceiverBounds','uReceiverMotion','uSceneArcs[0]','uSceneDyes[0]','uSceneArcCount','uSceneArcIndex','uPathPhase','uOpticalQuality','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady','uPhotonAtlas','uPhotonReady','uPhotonExtent','uPhotonTexel'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         const meshPosition=gl.getAttribLocation(program,'aMeshPosition'),meshScale=gl.getUniformLocation(program,'uMeshScale'),meshMode=gl.getUniformLocation(program,'uMeshMode');
         const meshBuffer=gl.createBuffer(),meshIndices=gl.createBuffer(),meshNormals=gl.createBuffer();
@@ -7031,6 +7032,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform float indirectReady;
         uniform sampler2D liveGeometry;
         uniform vec4 liveGeometryInfo;
+        uniform float liveSpecularSplit;
         // Low-cost finite-light response of a moving capillary surface.
         float opticalLobe(vec2 p,float time){
           float x=p.x/max(opticalGeom.z,1.);
@@ -7199,7 +7201,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float sampled=mix(oldResponse.x*oldResponse.y,newResponse.x*newResponse.y,t);
               float correction=clamp(actual.x*actual.y-sampled,-.35,.35);
               float region=max(actual.y,mix(oldResponse.y,newResponse.y,t));
-              rgb=clamp(rgb+vec3(.94,.97,1.)*(delta*mask*(1.-region)*.12+correction*interior*.32),0.,1.);
+              // Restore the separated moving highlight at display cadence.
+              // Broad shell lighting stays in the cached material.
+              float liveHighlight=actual.y*(.12+.78*actual.x);
+              float residual=correction*mix(.32,.10,liveSpecularSplit);
+              rgb=clamp(rgb+vec3(.94,.97,1.)*(delta*mask*(1.-region)*.12+interior*(residual+liveHighlight*liveSpecularSplit*.48)),0.,1.);
               // Phase 25.4: trace the transmitted direction using Snell's law.
               // Sample the receiver at the displaced ray landing point, then
               // apply only the difference from the undisplaced receiver.
@@ -7278,7 +7284,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       catch(e){gl.deleteShader(vs);if(warp){gpu.batchMotionFailed=true;return cpOceanBatchProgram(gpu,false);}throw e;}
       const p=gl.createProgram();gl.attachShader(p,vs);gl.attachShader(p,fs);gl.linkProgram(p);gl.deleteShader(vs);gl.deleteShader(fs);
       if(!gl.getProgramParameter(p,gl.LINK_STATUS)){gl.deleteProgram(p);if(warp){gpu.batchMotionFailed=true;return cpOceanBatchProgram(gpu,false);}throw Error('Chamber composite link failed');}
-      return gpu[key]={p,warp,pos:gl.getAttribLocation(p,'p'),sampler:gl.getUniformLocation(p,'tile'),history:gl.getUniformLocation(p,'history'),blend:gl.getUniformLocation(p,'blend'),motion:gl.getUniformLocation(p,'motionField'),enabled:gl.getUniformLocation(p,'motionEnabled'),strength:gl.getUniformLocation(p,'strength'),confidence:gl.getUniformLocation(p,'confidence'),maxUV:gl.getUniformLocation(p,'maxUV'),opticalGeom:gl.getUniformLocation(p,'opticalGeom'),opticalClock:gl.getUniformLocation(p,'opticalClock'),indirectReceiver:gl.getUniformLocation(p,'indirectReceiver'),indirectBounds:gl.getUniformLocation(p,'indirectBounds'),indirectMotion:gl.getUniformLocation(p,'indirectMotion'),indirectLanding:gl.getUniformLocation(p,'indirectLanding'),indirectReady:gl.getUniformLocation(p,'indirectReady'),liveGeometry:gl.getUniformLocation(p,'liveGeometry'),liveGeometryInfo:gl.getUniformLocation(p,'liveGeometryInfo')};
+      return gpu[key]={p,warp,pos:gl.getAttribLocation(p,'p'),sampler:gl.getUniformLocation(p,'tile'),history:gl.getUniformLocation(p,'history'),blend:gl.getUniformLocation(p,'blend'),motion:gl.getUniformLocation(p,'motionField'),enabled:gl.getUniformLocation(p,'motionEnabled'),strength:gl.getUniformLocation(p,'strength'),confidence:gl.getUniformLocation(p,'confidence'),maxUV:gl.getUniformLocation(p,'maxUV'),opticalGeom:gl.getUniformLocation(p,'opticalGeom'),opticalClock:gl.getUniformLocation(p,'opticalClock'),indirectReceiver:gl.getUniformLocation(p,'indirectReceiver'),indirectBounds:gl.getUniformLocation(p,'indirectBounds'),indirectMotion:gl.getUniformLocation(p,'indirectMotion'),indirectLanding:gl.getUniformLocation(p,'indirectLanding'),indirectReady:gl.getUniformLocation(p,'indirectReady'),liveGeometry:gl.getUniformLocation(p,'liveGeometry'),liveGeometryInfo:gl.getUniformLocation(p,'liveGeometryInfo'),liveSpecularSplit:gl.getUniformLocation(p,'liveSpecularSplit')};
     }
     function cpOceanBatchDraw(chart,arcs,ctx){
       const gpu=cpOcean3DCreate(),selected=chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex;
@@ -7320,6 +7326,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             const a=item.arc;
             const geometryReady=t.geometryReady&&!!t.geometryTex;
             gl.uniform4f(program.liveGeometryInfo,a.outerRadius,(a.outerRadius-a.innerRadius)*.5,a._cpGravity?.level||0,geometryReady?1:0);
+            gl.uniform1f(program.liveSpecularSplit,geometryReady?(t.previousSpecularSplit??0)*(1-f)+(t.specularSplit??0)*f:0);
             gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,geometryReady?t.geometryTex:t.tex);
             gl.uniform4f(program.opticalGeom,(a.x-item.dx)/item.dw,1-(a.y-item.dy)/item.dh,item.dw,item.dh);
             const now=(chart._cpOpticalFrameTime*.001)%300;
@@ -7342,7 +7349,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.viewport(0,0,w,h);ctx.save();
         try{ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='medium';cpProfileStage('copy',()=>ctx.drawImage(canvas,0,0,chart.width,chart.height));}finally{ctx.restore();}
         for(const [i,t] of batch.tiles)if(i>=arcs.length){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);gl.deleteTexture(t.historyTex);gl.deleteFramebuffer(t.historyFb);if(t.motionTex)gl.deleteTexture(t.motionTex);if(t.geometryTex)gl.deleteTexture(t.geometryTex);batch.tiles.delete(i);}
-        chart.canvas.dataset.chamberPipeline='gpu-batch';chart.canvas.dataset.motionMode=program.warp?'geometry-matched live lighting':'blend fallback';chart.canvas.dataset.motionFields=String(batch.items.filter(i=>i.tile.motionValid).length)+'/'+batch.items.length;return true;
+        chart.canvas.dataset.chamberPipeline='gpu-batch';chart.canvas.dataset.motionMode=program.warp?'split live specular lighting':'blend fallback';chart.canvas.dataset.motionFields=String(batch.items.filter(i=>i.tile.motionValid).length)+'/'+batch.items.length;return true;
       }catch(e){chart._cpBatchDisabled=true;chart.canvas.dataset.chamberPipeline='fallback';console.warn('ClearPath GPU batch fallback',e);return false;}
       finally{chart._cpBatchActive=null;gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE0);}
     }
@@ -7539,6 +7546,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.uniform1f(loc.uTime,simTime);
         gl.uniform1f(loc.uFill,1);
         gl.uniform1f(loc.uProjectionPass,projection?1:0);
+        const specularSplit=batch&&!gpu.batchMotionFailed&&arc._cpNonlinearLiquid&&arc._cpGravity?1:0;
+        gl.uniform1f(loc.uLiveSpecularSplit,specularSplit);
         gl.uniform1f(loc.uHDR,useHDR?1:0);gpu._cpHDRActive=useHDR;
         gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,gpu.receiverTexture||null);
         gl.uniform1i(loc.uSceneReceiver,3);
@@ -7636,7 +7645,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
         }
         if(useHDR)cpOceanHDRFinish(gpu,size,arc,gravityKey+':'+rgb.join(',')+':'+scale,chart._cpOpticalFrameId||0,now,motion);
-        if(batch){tile.key=tileKey;tile.impulse=latestImpulse;tile.frame=frameId;tile.previousOpticalTime=tile.opticalTime??simTime;tile.opticalTime=simTime;tile.previousReceiverMotion=tile.receiverMotion||predictedMotion;tile.receiverMotion=predictedMotion;tile.sampleTime=chart._cpOpticalFrameTime??performance.now();cpProfileStage('motionField',()=>cpOceanMotionField(gpu,tile,arc,dx,dy,dw,dh));batch.items.push({tile,dx,dy,dw,dh,arc});}
+        if(batch){tile.key=tileKey;tile.impulse=latestImpulse;tile.frame=frameId;tile.previousSpecularSplit=tile.specularSplit??specularSplit;tile.specularSplit=specularSplit;tile.previousOpticalTime=tile.opticalTime??simTime;tile.opticalTime=simTime;tile.previousReceiverMotion=tile.receiverMotion||predictedMotion;tile.receiverMotion=predictedMotion;tile.sampleTime=chart._cpOpticalFrameTime??performance.now();cpProfileStage('motionField',()=>cpOceanMotionField(gpu,tile,arc,dx,dy,dw,dh));batch.items.push({tile,dx,dy,dw,dh,arc});}
         else if(!projection&&quality===0&&interleave){
           if(!tile||tile.owner!==gpu)tile=arc._cpCameraTile={owner:gpu,canvas:document.createElement('canvas')};
           const c=tile.canvas;
