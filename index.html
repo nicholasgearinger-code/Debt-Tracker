@@ -5325,6 +5325,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           varying mediump vec3 vMeshNormal;
           varying mediump float vLiquidDepth;
           uniform vec4 uReceiverBounds;
+          uniform vec4 uSceneArcs[12]; // radius, half width, start, span in chart units
+          uniform vec3 uSceneDyes[12];
+          uniform float uSceneArcCount,uSceneArcIndex;
           uniform sampler2D uSceneReceiver;
           uniform sampler2D uPhotonAtlas;
           uniform float uPhotonReady,uPhotonExtent,uPhotonTexel;
@@ -5681,6 +5684,55 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float cpPathRandom(vec2 seed,float bounce){
             return fract(sin(dot(seed,vec2(127.1,311.7))+bounce*19.193)*43758.5453);
           }
+          // 21.2: world-space annular chamber proxy, with finite angular endcaps.
+          float cpSceneDistance(vec3 p,vec4 g){
+            float r=length(p.xy),a=atan(p.y,p.x);
+            float delta=abs(atan(sin(a-g.z-g.w*.5),cos(a-g.z-g.w*.5)));
+            float endDist=(delta-g.w*.5)*max(r,.01);
+            if(g.w>6.282)endDist=-g.y;
+            float section=(length(vec2((r-g.x)/max(g.y,.001),p.z/max(g.y*.76,.001)))-1.)*g.y*.76;
+            return max(section,endDist*.70);
+          }
+          float cpSceneNearest(vec3 p,out vec4 geom,out vec3 dye){
+            float nearest=1.e4;geom=vec4(0.);dye=vec3(1.);
+            for(int j=0;j<12;j++){
+              if(float(j)>=uSceneArcCount||abs(float(j)-uSceneArcIndex)<.5)continue;
+              vec4 g=uSceneArcs[j]/vec4(uShape.y,uShape.y,1.,1.);
+              if(g.w<=.001)continue;
+              float d=cpSceneDistance(p,g);
+              if(d<nearest){nearest=d;geom=g;dye=uSceneDyes[j];}
+            }
+            return nearest;
+          }
+          vec3 cpSceneBounce(vec3 origin,vec3 dir,float halfW,vec3 fallback){
+            // Trace only the unobstructed interval before the receiver plane.
+            float limit=dir.z<-.001?min(12.,max(0.,(-1.5-origin.z)/dir.z)):12.;
+            float t=.018;vec4 g;vec3 dye;
+            for(int j=0;j<24;j++){
+              if(t>=limit)break;
+              vec3 point=origin+dir*t;
+              float dist=cpSceneNearest(point,g,dye);
+              if(dist<.012){
+                float e=.018;
+                vec3 n=normalize(vec3(cpSceneDistance(point+vec3(e,0.,0.),g)-cpSceneDistance(point-vec3(e,0.,0.),g),
+                  cpSceneDistance(point+vec3(0.,e,0.),g)-cpSceneDistance(point-vec3(0.,e,0.),g),
+                  cpSceneDistance(point+vec3(0.,0.,e),g)-cpSceneDistance(point-vec3(0.,0.,e),g))+vec3(.00001));
+                if(dot(dir,n)>0.)n=-n;
+                float F=cpDielectric(-dot(dir,n),1./1.46);
+                vec3 refl=reflect(dir,n);
+                vec3 bent=refract(dir,n,1./1.46);
+                vec3 reflected=cpReceiverSample(point.xy*halfW,refl,halfW,environment(refl)+cpVisibleReflection(refl));
+                // Neighboring chamber uses a bounded homogeneous optical proxy.
+                // Detailed per-neighbor water interfaces follow in later passes.
+                float path=max(.10,-dot(n,bent))*g.y*1.4;
+                vec3 through=cpReceiverSample((point.xy+bent.xy*path)*halfW,bent,halfW,fallback);
+                vec3 trans=exp(-cpDyeAbsorption(dye)*path);
+                return reflected*F+through*trans*(1.-F);
+              }
+              t+=max(.018,dist*.75);
+            }
+            return fallback;
+          }
           vec3 cpTraceLiquid(vec3 p,vec3 d,vec3 anchor,float offset,float clock,vec2 flow,
               vec2 innerAxes,vec2 outerAxes,vec2 radial,vec3 extinction,vec2 receiver,float halfW,
               vec3 fallback){
@@ -5725,6 +5777,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                     vec2 at=receiver+point.xy*halfW;
                     vec3 sky=environment(dir)+cpVisibleReflection(dir);
                     vec3 incoming=cpReceiverSample(at,dir,halfW,sky);
+                    incoming=cpSceneBounce(vec3(at/halfW,point.z)+dir*.012,dir,halfW,incoming);
                     incoming+=cpIndirectReceiver(at,n,halfW)*.35;
                     result+=weight*incoming;
                     break;
@@ -6477,7 +6530,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.deleteShader(vs);gl.deleteShader(fs);
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
         const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady','uPhotonAtlas','uPhotonReady','uPhotonExtent','uPhotonTexel'])loc[name]=gl.getUniformLocation(program,name);
+        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uSceneArcs[0]','uSceneDyes[0]','uSceneArcCount','uSceneArcIndex','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady','uPhotonAtlas','uPhotonReady','uPhotonExtent','uPhotonTexel'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         const meshPosition=gl.getAttribLocation(program,'aMeshPosition'),meshScale=gl.getUniformLocation(program,'uMeshScale'),meshMode=gl.getUniformLocation(program,'uMeshMode');
         const meshBuffer=gl.createBuffer(),meshIndices=gl.createBuffer(),meshNormals=gl.createBuffer();
@@ -6559,6 +6612,17 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.uniform1f(loc.uSceneReady,!projection&&gpu.receiverReady&&gpu.receiverChart===chart?1:0);
         gl.activeTexture(gl.TEXTURE0);
         gl.uniform4f(loc.uReceiverBounds,-x*pixelScale,-y*pixelScale,(chart.width-x)*pixelScale,(chart.height-y)*pixelScale);
+        const sceneArcs=chart.getDatasetMeta(0).data.slice(0,12);
+        const sceneGeometry=new Float32Array(48),sceneDyes=new Float32Array(36);
+        sceneArcs.forEach((a,j)=>{
+          const m=(a.outerRadius+a.innerRadius)*.5,w=(a.outerRadius-a.innerRadius)*.5;
+          const sp=a.endAngle-a.startAngle,gg=sp>=Math.PI*2-.0001?0:Math.min(sp*.12,1.6/Math.max(m,1));
+          const ss=1+Math.min(5,w*.40)*(chart._cpWaterBulge?.[j]||0)/Math.max(a.outerRadius,1);
+          sceneGeometry.set([m*ss*pixelScale,Math.max(.01,w*ss*pixelScale),a.startAngle+gg,Math.max(0,sp-2*gg)],j*4);
+          sceneDyes.set(color[j%color.length].slice(1).match(/../g).map(v=>parseInt(v,16)/255),j*3);
+        });
+        gl.uniform4fv(loc['uSceneArcs[0]'],sceneGeometry);gl.uniform3fv(loc['uSceneDyes[0]'],sceneDyes);
+        gl.uniform1f(loc.uSceneArcCount,sceneArcs.length);gl.uniform1f(loc.uSceneArcIndex,index);
         gl.uniform1f(loc.uMotion,motion?1:0);
         gl.uniform2f(loc.uFluid,corrected,waveScale);
         const gravityKey=[Math.round(startAngle*1000),Math.round(arcSpan*1000),Math.round(ri*10),Math.round(ro*10)].join(':');
