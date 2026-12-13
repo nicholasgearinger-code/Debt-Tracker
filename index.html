@@ -5004,6 +5004,39 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 t=refract(ray,n,eta);
             return dot(t,t)<.00001?reflect(ray,n):t;
           }
+          // 18.2: common cross-section intersection for camera and illumination.
+          // The convex superellipse is solved in a bounded radial-depth section.
+          float cpSectionField(vec2 q){return pow(abs(q.x),2.38095238)+pow(abs(q.y),2.38095238)-1.;}
+          vec3 cpSectionNormal(vec3 p,vec2 axes,vec2 radial){
+            vec2 q=vec2(dot(p.xy,radial),p.z)/axes;
+            vec2 n=sign(q)*pow(abs(q),vec2(1.38095238))/axes;
+            return normalize(vec3(radial*n.x,n.y));
+          }
+          float cpSectionHit(vec3 p,vec3 d,vec2 axes,vec2 radial,bool leaving){
+            vec2 q=vec2(dot(p.xy,radial),p.z)/axes,v=vec2(dot(d.xy,radial),d.z)/axes;
+            float A=dot(v,v),B=dot(q,v),C=dot(q,q)-1.22;
+            float disc=B*B-A*C;
+            if(disc<0.||A<.000001)return -1.;
+            float root=sqrt(disc),lo=max(.00001,(-B-root)/A),hi=(-B+root)/A;
+            if(hi<=lo)return -1.;
+            // Find the convex minimum to bracket the entry or exit.
+            float l=lo,h=hi;
+            for(int i=0;i<7;i++){
+              float m=(l+h)*.5;vec2 x=q+v*m;
+              float der=dot(sign(x)*pow(abs(x),vec2(1.38095238)),v);
+              if(der<0.)l=m;else h=m;
+            }
+            float mid=(l+h)*.5;
+            if(cpSectionField(q+v*mid)>0.)return -1.;
+            l=leaving?mid:lo;h=leaving?hi:mid;
+            if(!leaving&&cpSectionField(q+v*l)<0.)return -1.;
+            for(int i=0;i<8;i++){
+              float m=(l+h)*.5;
+              bool inside=cpSectionField(q+v*m)<0.;
+              if(inside==leaving)l=m;else h=m;
+            }
+            return (l+h)*.5;
+          }
           // Refracted light converges along irregular intersecting cellular boundaries.
           // Localized light folds: a warped focusing field, without a cellular grid.
           float cpOceanCausticField(vec2 p){
@@ -5257,7 +5290,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             dz+=(capFar-capNear)/.05;
             float dx=waveSlope+slope*.06+2.8*depthAmp*(cos(depthPhase+1.9*cut)-cos(depthPhase))+(capRight-capLeft)/.05;
             float curvature=2.*bend-3.61*depthAmp*sin(depthPhase+1.9*cut)+clamp((capFar+capNear-2.*cap)/.000625,-1.5,1.5);
-            vec3 surfaceNormal=normalize(vec3(-dx,-1.,dz));
+            vec3 surfaceNormal=normalize(vec3(dx,-1.,dz));
             // Normalize the pigment while retaining its hue. Work with luminous dye,
             // not the muted legend color as a dark diffuse surface.
             vec3 pigment=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
@@ -5267,43 +5300,77 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 scattering=cpLiquidScatter();
             vec3 extinction=absorption+scattering;
             vec3 transmission=exp(-extinction*thickness);
+            vec2 outerAxes=vec2(1.,.76),innerAxes=vec2(.90,.66);
+            vec3 frontPoint=vec3(radial*u,.76*faceDepth);
             vec3 glassRay=refract(-view,normal,1./1.46);
-            // Trace the front-wall ray to an inset curved interface. The exit
-            // normal varies with the actual displaced intersection, not just the UV.
-            float shellDepth=.075/max(abs(glassRay.z),.30);
+            float shellHit=cpSectionHit(frontPoint,glassRay,innerAxes,radial,false);
+            float shellDepth=shellHit>0.?shellHit:.075/max(abs(glassRay.z),.30);
+            vec3 entryPoint=frontPoint+glassRay*shellDepth;
             vec2 entryShift=glassRay.xy*shellDepth;
-            float entryU=clamp(u+dot(entryShift,radial),-.995,.995);
-            vec3 entryN=normalize(vec3(radial*entryU+tangent*(endSign*endBend*.70+slope*.035),sqrt(max(.002,1.-entryU*entryU))));
-            vec3 ray=refract(glassRay,entryN,1.46/1.333);
-            if(dot(ray,ray)<.001)ray=reflect(glassRay,entryN);
-            vec2 opticalShift=entryShift+ray.xy*thickness*.58/max(abs(ray.z),.38);
-            // Flow-driven displacement is limited to the submerged optical detail.
-            // A depth profile reverses the horizontal motion near the chamber floor.
-            float flowDepth=clamp(thickness/max(2.*chord,.001),0.,1.);
-            float flowProfile=cos(flowDepth*3.14159265);
-            opticalShift.x+=circulation.y*.045*flowProfile*wet;
-            float opticalU=clamp(u+dot(opticalShift,radial),-.98,.98);
-            vec3 exitN=normalize(vec3(radial*opticalU,-sqrt(max(.002,1.-opticalU*opticalU))));
-            vec3 rearGlassRay=refract(ray,-exitN,1.333/1.46);
+            vec3 entryN=cpSectionNormal(entryPoint,innerAxes,radial);
+            // A locally tangent approximation of the reconstructed free surface
+            // determines the medium at entry and a possible air-water crossing.
+            vec3 freeN=normalize(vec3(dx,-1.,dz));
+            vec3 surfaceAnchor=vec3(radial*u,cut);
+            float entryWet=dot(entryPoint-surfaceAnchor,freeN);
+            bool wetEntry=entryWet<=0.;
+            if(frontPlane>=0.&&backPlane>=0.)wetEntry=true;
+            if(frontPlane<=0.&&backPlane<=0.)wetEntry=false;
+            float medium=wetEntry?1.333:1.;
+            vec3 ray=refract(glassRay,entryN,1.46/medium);
+            float entryTIR=1.-step(.001,dot(ray,ray));
+            if(entryTIR>.5)ray=reflect(glassRay,entryN);
+            float cavityLength=cpSectionHit(entryPoint+ray*.002,ray,innerAxes,radial,true)+.002;
+            bool validPath=shellHit>0.&&cavityLength>.002&&entryTIR<.5;
+            cavityLength=max(.002,cavityLength);
+            float tracedWater=wetEntry?cavityLength:0.;
+            vec3 rearPoint=entryPoint+ray*cavityLength;
+            vec3 cavityRay=ray;
+            float freeDenom=dot(cavityRay,freeN);
+            float crossing=-dot(entryPoint-surfaceAnchor,freeN)/(abs(freeDenom)>.0001?freeDenom:.0001);
+            float freeTIR=0.;
+            if(validPath&&crossing>.002&&crossing<cavityLength-.002&&frontPlane*backPlane<0.){
+              vec3 boundary=entryPoint+cavityRay*crossing;
+              vec3 n=freeDenom>0.?-freeN:freeN;
+              float nextMedium=wetEntry?1.:1.333;
+              vec3 bent=refract(cavityRay,n,medium/nextMedium);
+              freeTIR=1.-step(.001,dot(bent,bent));
+              if(freeTIR>.5)bent=reflect(cavityRay,n);
+              float rest=cpSectionHit(boundary+bent*.002,bent,innerAxes,radial,true)+.002;
+              if(rest>.002){
+                tracedWater=(wetEntry?crossing:0.)+((freeTIR>.5?wetEntry:!wetEntry)?rest:0.);
+                rearPoint=boundary+bent*rest;
+                cavityRay=bent;
+                if(freeTIR<.5)medium=nextMedium;
+              }else validPath=false;
+            }
+            vec3 exitN=cpSectionNormal(rearPoint,innerAxes,radial);
+            vec3 rearGlassRay=refract(cavityRay,-exitN,medium/1.46);
             float rearTIR=1.-step(.001,dot(rearGlassRay,rearGlassRay));
-            vec3 exitRay=refract(rearGlassRay,-exitN,1.46);
-            float tir=max(rearTIR,1.-step(.001,dot(exitRay,exitRay)));
-            // Follow the rear interface with one bounded internal bounce. Small
-            // wavelength-dependent exit directions model glass dispersion.
-            vec3 bounceRay=reflect(ray,exitN);
-            vec3 bounceN=normalize(vec3(radial*clamp(opticalU+dot(bounceRay.xy,radial)*.28,-.96,.96),sqrt(max(.01,1.-opticalU*opticalU))));
+            float rearLength=cpSectionHit(rearPoint+rearGlassRay*.002,rearGlassRay,outerAxes,radial,true)+.002;
+            vec3 glassExitPoint=rearPoint+rearGlassRay*max(0.,rearLength);
+            vec3 outerExitN=cpSectionNormal(glassExitPoint,outerAxes,radial);
+            vec3 exitRay=refract(rearGlassRay,-outerExitN,1.46);
+            float tir=max(entryTIR,max(rearTIR,1.-step(.001,dot(exitRay,exitRay))));
+            if(!validPath||rearLength<=.002)tir=1.;
+            vec2 opticalShift=glassExitPoint.xy-frontPoint.xy;
+            if(!validPath)opticalShift=entryShift+ray.xy*thickness*.58/max(abs(ray.z),.38);
+            float opticalU=clamp(u+dot(opticalShift,radial),-.98,.98);
+            vec3 bounceRay=reflect(cavityRay,exitN);
+            float bounceLength=cpSectionHit(rearPoint+bounceRay*.002,bounceRay,innerAxes,radial,true)+.002;
+            vec3 bounceN=cpSectionNormal(rearPoint+bounceRay*max(0.,bounceLength),innerAxes,radial);
             if(dot(bounceRay,bounceN)>0.)bounceN=-bounceN;
-            vec3 bouncedGlass=cpTransmit(bounceRay,bounceN,1.333/1.46);
+            vec3 bouncedGlass=cpTransmit(bounceRay,bounceN,medium/1.46);
             vec3 bouncedExit=cpTransmit(bouncedGlass,bounceN,1.46);
-            vec3 redExit=cpTransmit(rearGlassRay,-exitN,1.452);
-            vec3 blueExit=cpTransmit(rearGlassRay,-exitN,1.468);
+            vec3 redExit=cpTransmit(rearGlassRay,-outerExitN,1.452);
+            vec3 blueExit=cpTransmit(rearGlassRay,-outerExitN,1.468);
             vec2 receiverOrigin=p+opticalShift*halfW;
             vec3 redScene=cpReceiverSample(receiverOrigin,redExit,halfW,environment(redExit));
             vec3 greenScene=cpReceiverSample(receiverOrigin,exitRay,halfW,environment(exitRay));
             vec3 blueScene=cpReceiverSample(receiverOrigin,blueExit,halfW,environment(blueExit));
             vec3 dispersed=vec3(redScene.r,greenScene.g,blueScene.b);
             vec3 rearEnv=mix(dispersed,environment(bouncedExit),tir);
-            float rearF=cpDielectric(abs(dot(ray,exitN)),1.333/1.46);
+            float rearF=cpDielectric(abs(dot(cavityRay,exitN)),medium/1.46);
             vec3 env=mix(environment(ray),rearEnv,.68);
             env=mix(env,environment(bouncedExit),rearF*.23);
             // Transmitted cool studio light with a saturated, luminous water body.
@@ -5320,7 +5387,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Single-scattering radiative transfer along the viewing ray.
             // Four midpoint samples integrate attenuated incident radiance;
             // direct transmission and scattered energy use the same extinction.
-            float lightPath=thickness/max(abs(ray.z),.58);
+            float lightPath=validPath?mix(thickness/max(abs(ray.z),.58),tracedWater,.78):thickness/max(abs(ray.z),.58);
             vec3 beamTrans=exp(-extinction*lightPath);
             transmission=beamTrans;
             vec3 keyDir=normalize(vec3(-.38,-.63,.69));
@@ -5390,13 +5457,27 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                   float q=clamp(seed+(float(ei)-.5)*stepU,-.985,.985);
                   float f=pow(max(.001,1.-pow(abs(q),bevelPower)),1./bevelPower);
                   vec3 n=normalize(vec3(radial*sign(q)*pow(abs(q),bevelPower-1.),pow(f,bevelPower-1.)/.76));
+                  vec3 launch=vec3(radial*q,.76*f);
                   vec3 g=refract(-axis,n,1./1.46);
-                  vec3 w=refract(g,n,1.46/1.333);
+                  // Same inner interface as the camera ray; solve the
+                  // shallow glass crossing with three Newton iterations
+                  // to bound cost for the 20 illumination endpoints.
+                  float shellT=.10/max(abs(g.z),.30);
+                  for(int si=0;si<3;si++){
+                    vec3 point=launch+g*shellT;
+                    vec2 v=vec2(dot(point.xy,radial),point.z)/innerAxes;
+                    vec2 grad=2.38095238*sign(v)*pow(abs(v),vec2(1.38095238))/innerAxes;
+                    float deriv=dot(grad,vec2(dot(g.xy,radial),g.z));
+                    if(abs(deriv)>.01)shellT=clamp(shellT-cpSectionField(v)/deriv,.001,.45);
+                  }
+                  vec3 innerPoint=launch+g*shellT;
+                  vec3 innerN=cpSectionNormal(innerPoint,innerAxes,radial);
+                  vec3 w=refract(g,innerN,1.46/1.333);
                   if(dot(w,w)<.001||w.z>-.08)continue;
                   float inc=max(0.,dot(axis,n));
-                  float tr=(1.-cpDielectric(inc,1./1.46))*(1.-cpDielectric(abs(dot(g,n)),1.46/1.333));
-                  hits[ei]=q;
-                  launchDepth[ei]=.66*f;
+                  float tr=(1.-cpDielectric(inc,1./1.46))*(1.-cpDielectric(abs(dot(g,innerN)),1.46/1.333));
+                  hits[ei]=dot(innerPoint.xy,radial);
+                  launchDepth[ei]=innerPoint.z;
                   slopePair[ei]=dot(w.xy,radial)/max(-w.z,.10);
                   weights[ei]=inc*tr;
                 }
