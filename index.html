@@ -4752,10 +4752,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 exitPoint=vec3(0.),outRay=vec3(0.);
           bool escaped=false;
           bool reflectedWater=false;
-          // Four bounded internal events after initial air/glass entry.
+          // Six bounded internal events allow reflected rays to escape after additional wall crossings.
           // Deterministic stratified branch sampling estimates both reflected
           // and transmitted paths without exponential ray branching.
-          for(int bounce=0;bounce<4;bounce++){
+          for(int bounce=0;bounce<6;bounce++){
             bool inGlass=medium>1.4;
             float wall=intersectSection(pos,d,inGlass?outerAxes:innerAxes,radial);
             if(wall<=.001)break;
@@ -4936,9 +4936,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // rather than displaying individual elongated photon splats.
           float broad=max(skirt.r,max(skirt.g,skirt.b));
           float contrast=max(0.,density-broad*.72);
-          float ridge=smoothstep(.025,.13,contrast);
-          float support=smoothstep(.025,.13,density);
-          vec3 irradiance=core*(.24+7.2*ridge*ridge)*support+skirt*.16*smoothstep(.035,.14,broad);
+          // Preserve low-energy reflected paths rather than thresholding them away.
+          float ridge=smoothstep(.006,.075,contrast);
+          float support=smoothstep(.003,.045,density);
+          vec3 irradiance=core*(1.6+8.5*ridge)*support+skirt*.55*smoothstep(.004,.055,broad);
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -4986,7 +4987,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           shadowAlpha+=contactOpacity;
           vec3 shadowColor=shadowRGB/max(shadowAlpha,.0001);
           shadowAlpha=min(shadowAlpha,.24)*fade;
-          float causticAlpha=(1.-exp(-peak*.92))*fade*mask;
+          float causticAlpha=(1.-exp(-peak*2.1))*fade*mask;
           // Composite contact shadows and projected light separately. Normal
           // alpha blending tinted photons onto the pale card made them darker.
           if(receiverMode<.5)gl_FragColor=vec4(shadowColor,shadowAlpha);
@@ -5552,10 +5553,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec2 b=(cpInternalMap(q+vec2(0.,e),distance,clock,flow,incident)-center)/e;
             float det=a.x*b.y-a.y*b.x;
             float residual=length(center-receiver);
-            float aperture=.10+.055*distance;
+            float aperture=.20+.085*distance;
             float density=1./sqrt(det*det+aperture*aperture);
-            float support=exp(-residual*residual/max(.025,.045*distance));
-            return clamp(density-1.,0.,5.)*support;
+            float support=exp(-residual*residual/max(.065,.085*distance));
+            return clamp(density-1.,0.,3.8)*support;
           }
           float cpSurfaceDepth(float d,float tilt,float bend,float phase,float amp){
             return tilt*d+bend*d*d+amp*(sin(phase+1.9*d)-sin(phase));
@@ -6251,7 +6252,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 rr=reflect(ray,crestN);
               float F=cpDielectric(-dot(ray,crestN),1.333);
               vec3 reflectedLight=cpReflectedStudio(crestPoint,rr,true,innerAxes,outerAxes,radial,extinction);
-              water+=reflectedLight*F*surfaceBand*.85;
+              water+=reflectedLight*F*surfaceBand*1.45;
             }
             vec3 col=mix(air,water,wet);
             // High-density folds retain their narrow luminous core after the body blend.
@@ -6265,8 +6266,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 shellRadiance=cpVisibleReflection(reflected)*fresnel;
             vec3 rearRadiance=cpVisibleReflection(reflect(cavityRay,exitN));
             float rearMask=wet*rearF*exp(-lightPath*.45);
-            col+=crestRadiance*crestMask*.85+shellRadiance*.62+
-                 rearRadiance*rearMask*exp(-extinction*lightPath*.35)*.55;
+            col+=crestRadiance*crestMask*1.35+shellRadiance*.80+
+                 rearRadiance*rearMask*exp(-extinction*lightPath*.35)*.95;
             // Dielectric reflectance with a narrow polished softbox reflection.
             col=mix(col,environment(reflected),clamp(fresnel*(uMaterialMode>.5?.24:.78),0.,1.));
             float studioBand=exp(-pow(abs((dot(reflected,normalize(vec3(-.24,-.58,.78)))-.92)*12.),2.));
