@@ -4537,9 +4537,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float t=clock.x*clock.y;
           float phaseA=p.x*2.35-t*1.75;
           float phaseB=p.x*3.8+t*1.12+.45*sin(phaseA);
-          float swell=clock.y*(.035*sin(phaseA)+.016*sin(2.*phaseA+.65)+.018*sin(phaseB));
-          float tilt=.39+clock.y*.045*sin(p.x*1.8-t*1.25);
-          float bend=.055+.022*clock.y*cos(phaseB);
+          float swell=clock.y*(.105*sin(phaseA)+.047*sin(2.*phaseA+.65)+.024*sin(phaseB) );
+          float tilt=.39+clock.y*.105*sin(p.x*1.8-t*1.25);
+          float bend=.055+.048*clock.y*cos(phaseB);
           float phase=p.x*2.8-t*1.36+.35*sin(phaseA);
           float cap=0.;
           for(int i=0;i<3;i++){
@@ -4553,7 +4553,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float wallDistance=min(max(0.,1.-abs(radialU)),max(0.,limit-abs(p.z)));
           float rise=.1645448*exp(-wallDistance/.19);
           return level/shape.y+profile.x+profile.w+swell+tilt*p.z+bend*p.z*p.z
-            +.037*clock.y*(sin(phase+1.9*p.z)-sin(phase))+cap*clock.y-rise;
+            +.080*clock.y*(sin(phase+1.9*p.z)-sin(phase))+cap*clock.y-rise;
         }
         float signedSurface(vec3 p){return p.y-freeSurface(p);}
         void main(){
@@ -4707,13 +4707,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           core/=weightSum;
           // Reject weak isolated deposits; retain coherent high-density light.
           float density=max(core.r,max(core.g,core.b));
-          float support=smoothstep(.008,.048,density);
-          vec3 irradiance=core*5.0*support;
+          // Suppress diffuse photon haze; concentrate the reconstructed receiver light.
+          float support=smoothstep(.045,.15,density);
+          vec3 irradiance=core*3.8*support*support;
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
           float outward=length(p)-receiverRing.x;
-          float mask=smoothstep(-h*.04,h*.10,outward)*(1.-smoothstep(h*.65,h*1.25,outward));
+          float mask=smoothstep(-h*.04,h*.10,outward)*(1.-smoothstep(h*.42,h*.92,outward));
           float fade=smoothstep(0.,max(h*.48,8.),edge)*smoothstep(0.,.09,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
           float peak=max(irradiance.r,max(irradiance.g,irradiance.b));
           vec3 light=cpDisplay(irradiance/max(1.-exp(-peak),.0001));
@@ -5099,7 +5100,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float phase=sx*2.35-clock*1.75;
             float phaseB=sx*3.8+clock*1.12+.45*sin(phase);
             vec3 H=cpCapillaryHessian(sx,sz,clock,flow);
-            H.x+=uMotion*(-.1933*sin(phase)-.3534*sin(2.*phase+.65)-.2599*sin(phaseB));
+            H.x+=uMotion*(-.580*sin(phase)-1.038*sin(2.*phase+.65)-.024*pow(3.8+1.0575*cos(phase),2.)*sin(phaseB)-.05964*sin(phase)*cos(phaseB));
             H.z+=2.*bend-3.61*amp*sin(sx*2.8-clock*1.36+.35*sin(phase)+1.9*sz);
             float L=distance*(1.-1./1.333);
             float a=1.-L*H.x,b=-L*H.y,d=1.-L*H.z;
@@ -5170,7 +5171,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 bloomSum+=power*(.045*softBloom+.10*nearBloom);
               }
               float contact=exp(-dist*dist*12.)*(.06+.36*receiver);
-              float energy=(contact*.18+lightSum*1.40+bloomSum*.42)*boundary*radialFade*canvasFade;
+              float energy=(contact*.035+lightSum*1.12+bloomSum*.12)*boundary*radialFade*canvasFade;
               vec3 hue=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
               float minHue=min(hue.r,min(hue.g,hue.b));
               hue=clamp((hue-minHue*.55)/max(1.-minHue*.55,.1),0.,1.);
@@ -5273,7 +5274,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float clock=uTime*uMotion;
             float phaseA=localX*2.35-clock*1.75;
             float phaseB=localX*3.8+clock*1.12+.45*sin(phaseA);
-            float swell=.035*sin(phaseA)+.016*sin(2.*phaseA+.65)+.018*sin(phaseB);
+            float swell=.105*sin(phaseA)+.047*sin(2.*phaseA+.65)+.024*sin(phaseB) ;
             float ripple=0.;
             float fieldU=.5+.5*p.x/max(radius+halfW,1.);
             vec2 circulation=cpLiquidFlow(fieldU);
@@ -5283,10 +5284,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Clip the viewing ray through an inset liquid volume, not a flat wet mask.
             float cavity=clamp(-sdf/max(halfW*.075,1.),0.,1.);
             float chord=sqrt(max(0.,.91-u*u))*sqrt(cavity);
-            float tilt=.39+uMotion*.045*sin(localX*1.8-clock*1.25)+clamp(slope*.012,-.045,.045);
-            float bend=.055+.022*uMotion*cos(phaseB);
+            float tilt=.39+uMotion*.105*sin(localX*1.8-clock*1.25)+clamp(slope*.012,-.045,.045);
+            float bend=.055+.048*uMotion*cos(phaseB);
             float depthPhase=localX*2.8-clock*1.36+.35*sin(phaseA);
-            float depthAmp=.037*uMotion;
+            float depthAmp=.080*uMotion;
             // Intersect the viewing ray against a genuinely depth-dependent height
             // field. Five bisection steps plus interpolation give smooth subpixel depth.
             float wettingLimit=.71*sqrt(max(0.,1.-u*u));
@@ -5311,7 +5312,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float thickness=max(0.,chord+cut);
             float wet=smoothstep(0.,.12,thickness)*cavity;
             float surfaceBand=smoothstep(-.025,.035,backPlane)*(1.-smoothstep(-.035,.025,frontPlane))*cavity;
-            float waveSlope=uMotion*(.082*cos(phaseA)+.075*cos(2.*phaseA+.65)+.068*cos(phaseB))+(cpLiquidHeight(fieldU+.012)-cpLiquidHeight(fieldU-.012))/.024*halfW/max(2.*(radius+halfW),1.);
+            float waveSlope=uMotion*(.24675*cos(phaseA)+.2209*cos(2.*phaseA+.65)+.024*(3.8+1.0575*cos(phaseA))*cos(phaseB))+(cpLiquidHeight(fieldU+.012)-cpLiquidHeight(fieldU-.012))/.024*halfW/max(2.*(radius+halfW),1.);
             float wettingSlope=.1645448/.19*exp(-max(0.,wettingLimit-abs(cut))/.19)*sign(cut)*step(abs(cut),wettingLimit)*step(wallBase,.1645448*exp(-max(0.,wettingLimit-abs(cut))/.19));
             float dz=tilt+2.*bend*cut+1.9*depthAmp*cos(depthPhase+1.9*cut)-wettingSlope;
             float cap=cpCapillary(localX,cut,clock,circulation);
@@ -5456,13 +5457,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Preserve legible chamber hues while keeping thin paths transparent.
             water=mix(water,base*beamTrans,.045*smoothstep(.15,1.2,lightPath));
             vec3 surfaceReflection=reflect(-view,surfaceNormal);
-            float surfaceGlint=clamp(cpOceanStudioLight(surfaceReflection)*.45,0.,2.);
+            // 18.4: finite emitter reflection on the reconstructed rolling surface.
+            float surfaceGlint=clamp(cpOceanStudioLight(surfaceReflection)*.82,0.,3.2);
             float surfaceFresnel=cpDielectric(abs(surfaceNormal.z),1./1.333);
             vec3 surfaceRay=refract(-view,surfaceNormal,1./1.333);
             vec3 surfaceOptics=mix(environment(surfaceRay)*transmission+brightTint*.23,environment(surfaceReflection),surfaceFresnel*.66);
             float curvatureFocus=clamp(1./max(.38,1.-curvature*2.3),.65,2.4);
-            water=mix(water,surfaceOptics,surfaceBand*.60);
-            water+=environment(surfaceReflection)*surfaceGlint*surfaceBand*.28*curvatureFocus;
+            water=mix(water,surfaceOptics,surfaceBand*(.42+.36*surfaceFresnel));
+            water+=environment(surfaceReflection)*surfaceGlint*surfaceBand*.43*curvatureFocus;
             // 18.1: local inverse ray-bundle reconstruction inside the water.
             // Trace neighboring rays from the curved front glass into the
             // cavity and reconstruct their density on three submerged slices.
@@ -5593,7 +5595,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float linkedGlint=cpLensGlint(angle,start,span,radius,halfW,clock);
             float glintEnergy=foldLight*.12*cpOceanStudioLight(reflected);
             glintEnergy+=cpOceanStudioLight(reflected)*fresnel*(shellEdge*.65+shellInner*.45);
-            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*1.18+meniscus*crestSpark*1.02;
+            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*1.35+meniscus*crestSpark*1.20;
             float peakEnergy=max(0.,glintEnergy+crestEnergy);
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
             float broadBevel=exp(-pow(abs((sdf+glassWidth)/max(1.4,halfW*.065)),2.));
