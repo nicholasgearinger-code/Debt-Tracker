@@ -4719,7 +4719,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       // rays sharing the same emitter sample and Fresnel branch sequence.
       const externalHeader=vsSrc.slice(0,vsSrc.indexOf('        void main(){')).replace('varying mediump vec2 beamAxis;','varying mediump vec2 beamAxis;\n        varying mediump vec2 footprintShape;');
       const externalVS=externalHeader+`
-        bool receiverRay(vec2 uv,out vec2 hit,out vec3 flux){
+        bool receiverRay(vec2 uv,out vec2 hit,out vec3 flux,out float surfaceEvents){
+          surfaceEvents=0.;
           hit=vec2(0.);flux=vec3(0.);
           float radius=shape.x,h=shape.y;
           float a=shape.z+shape.w*uv.x;
@@ -4785,6 +4786,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                   float sx=(freeSurface(at+vec3(e,0.,0.))-freeSurface(at-vec3(e,0.,0.)))/(2.*e);
                   float sz=(freeSurface(at+vec3(0.,0.,e))-freeSurface(at-vec3(0.,0.,e)))/(2.*e);
                   n=normalize(vec3(sx,-1.,sz));nextMedium=medium>1.2?1.:waterIOR;
+                  surfaceEvents+=1.;
                   break;
                 }
                 lo=hi;prev=signNow;
@@ -4818,16 +4820,17 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         void main(){
           energy=vec3(0.);beamAxis=vec2(1.,0.);footprintShape=vec2(1.);
           gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=7.;
-          vec2 uv=sampleUV.xy,hit;vec3 flux;
-          if(!receiverRay(uv,hit,flux))return;
+          vec2 uv=sampleUV.xy,hit;vec3 flux;float events;
+          if(!receiverRay(uv,hit,flux,events))return;
           float e=.004;
-          vec2 hx,hy;vec3 unused;
+          vec2 hx,hy;vec3 unused;float ex,ey;
           float sx=uv.x>.995?-e:e,sy=uv.y>.995?-e:e;
-          bool okx=receiverRay(uv+vec2(sx,0.),hx,unused);
-          bool oky=receiverRay(uv+vec2(0.,sy),hy,unused);
-          if(okx&&oky){
+          bool okx=receiverRay(uv+vec2(sx,0.),hx,unused,ex);
+          bool oky=receiverRay(uv+vec2(0.,sy),hy,unused,ey);
+          if(okx&&oky&&abs(ex-events)<.5&&abs(ey-events)<.5){
             // Receiver mapping Jacobian in physical tile coordinates.
             vec2 dx=(hx-hit)/sx/64.,dy=(hy-hit)/sy/64.;
+            // Reject discontinuous path derivatives instead of treating them as folds.
             float limit=shape.y*.32;
             dx*=min(1.,limit/max(length(dx),.001));
             dy*=min(1.,limit/max(length(dy),.001));
@@ -4844,6 +4847,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             gl_PointSize=longPx*2.;
             footprintShape=vec2(1.,longPx/shortPx);
             flux*=16./max(longPx*shortPx,2.);
+            // Relative contraction of the launch patch on the receiver. Favor
+            // genuine liquid-interface paths, retaining a weaker glass-only field.
+            float launchArea=max(.001,shape.x*shape.w*shape.y*1.84/4096.);
+            float mappedArea=abs(dx.x*dy.y-dx.y*dy.x);
+            float contraction=launchArea/max(mappedArea,launchArea*.16);
+            float focus=smoothstep(1.05,4.5,contraction);
+            flux*=mix(.42,1.0,step(.5,events))*(.65+.65*focus);
           }
           float edge=min(tile.x-abs(hit.x),tile.x-abs(hit.y));
           energy=flux*smoothstep(0.,shape.y*.15,edge);
@@ -4914,7 +4924,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float contrast=max(0.,density-broad*.72);
           float ridge=smoothstep(.025,.13,contrast);
           float support=smoothstep(.025,.13,density);
-          vec3 irradiance=core*(.30+5.8*ridge*ridge)*support+skirt*.12*smoothstep(.035,.14,broad);
+          vec3 irradiance=core*(.24+7.2*ridge*ridge)*support+skirt*.16*smoothstep(.035,.14,broad);
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -5065,7 +5075,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);
           }
         }
-        chart.canvas.dataset.externalCaustics=c.external?'coherent-caustics-8192':'legacy';
+        chart.canvas.dataset.externalCaustics=c.external?'wave-focused-caustics-8192':'legacy';
         chart.canvas.dataset.causticRange=c.receiverHDR?'half-float':'rgba8';
         chart.canvas.dataset.opticalFrame=String(chart._cpOpticalFrameId||0);
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);
