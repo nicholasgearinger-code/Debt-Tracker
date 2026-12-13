@@ -4479,6 +4479,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform vec2 sourceHalf;
         uniform vec3 dye;
         uniform float sampleWeight;
+        uniform float photonLayer;
         uniform vec4 surfaceProfile[24];
         ${gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS)>0?CP_GPU_LIQUID_GLSL:'float cpGPUHeight(vec2 uv){return 0.;}'}
         varying mediump vec3 energy;
@@ -4638,6 +4639,27 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             p2=crossP+nextRay*rest;
             w=nextRay;medium=nextMedium;
           }
+          // 19.5: deposit photons at two submerged slices before they exit.
+          // Trace the actual path segment after the air-water interface.
+          if(photonLayer>.5){
+            vec3 origin=p1,dir=w;
+            float segment=t2;
+            if(crossing>.002&&crossing<t2-.002){
+              origin=p1+refract(g,n1,1.46/(wetStart?1.333:1.))*crossing;
+              segment=length(p2-origin);
+            }
+            if(medium<1.2||segment<.005)return;
+            float fraction=photonLayer<1.5?.38:.78;
+            vec3 deposit=origin+dir*segment*fraction;
+            vec2 hit=radial*radius+deposit.xy*h;
+            vec3 sigma=cpDyeAbsorption(dye)+cpLiquidScatter();
+            energy=sourceRadiance*solidAngleWeight*sampleWeight*incidence*throughput
+                   *exp(-sigma*waterLength*fraction);
+            beamAxis=normalize(vec2(dir.x,-dir.y)+vec2(.0001,0.));
+            gl_Position=vec4(hit.x/tile.x,-hit.y/tile.x,0.,1.);
+            gl_PointSize=4.;
+            return;
+          }
           vec3 n2=sectionNormal(p2,innerAxes,radial);
           vec3 rear=refract(w,-n2,medium/1.46);
           if(dot(rear,rear)<.01)return;
@@ -4773,7 +4795,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const trace=link(vsSrc,fsSrc),resolve=link(quadVS,quadFS);
         const locations=(p,names)=>Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(p,n)]));
         const samples=gl.createBuffer(),tex=gl.createTexture(),fb=gl.createFramebuffer();
-        return {trace,resolve,samples,tex,fb,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase'])};
+        return {trace,resolve,samples,tex,fb,insideTex:gl.createTexture(),insideFB:gl.createFramebuffer(),insideN:0,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','photonLayer','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase'])};
       }catch(e){return null;}
     }
     function cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,start,span,time,motion,level,profile){
@@ -4809,7 +4831,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.uniform1f(c.t.sampleWeight,Math.min(1.6,Math.max(.35,(radius*span*32)/Math.max(c.count,1))));
         for(const light of CP_OCEAN_AREA_LIGHTS){
           gl.uniform3f(c.t.sourceAxis,...light.axis);gl.uniform2f(c.t.sourceHalf,...light.half);
-          gl.uniform3f(c.t.sourceRadiance,...light.radiance);gl.drawArrays(gl.POINTS,0,c.count);
+          gl.uniform3f(c.t.sourceRadiance,...light.radiance);gl.uniform1f(c.t.photonLayer,0);gl.drawArrays(gl.POINTS,0,c.count);
         }
         gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);
@@ -4819,6 +4841,29 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(c.resolvePos);
         if(gl.getError()!==gl.NO_ERROR)throw Error('Caustic draw failed');
         ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);
+        // Separate submerged irradiance atlas, cached for the following camera pass.
+        let atlas=arc._cpPhotonAtlas;
+        if(!atlas||atlas.owner!==c){atlas=arc._cpPhotonAtlas={owner:c,tex:gl.createTexture(),n:0};}
+        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,atlas.tex);
+        if(atlas.n!==n){
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,null);atlas.n=n;
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER,c.insideFB);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,atlas.tex,0);
+        if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE){
+          gl.viewport(0,0,n,n);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(c.trace);
+          gl.bindBuffer(gl.ARRAY_BUFFER,c.samples);gl.enableVertexAttribArray(c.tracePos);gl.vertexAttribPointer(c.tracePos,4,gl.FLOAT,false,0,0);
+          gl.uniform1f(c.t.sampleWeight,Math.min(1.6,Math.max(.35,(radius*span*32)/Math.max(c.count,1)))*.5);
+          gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+          for(const light of CP_OCEAN_AREA_LIGHTS){
+            gl.uniform3f(c.t.sourceAxis,...light.axis);gl.uniform2f(c.t.sourceHalf,...light.half);gl.uniform3f(c.t.sourceRadiance,...light.radiance);
+            for(let layer=1;layer<=2;layer++){gl.uniform1f(c.t.photonLayer,layer);gl.drawArrays(gl.POINTS,0,c.count);}
+          }
+          gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);
+          atlas.extent=extent;atlas.ready=true;
+        }else atlas.ready=false;
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);
         return true;
       }catch(e){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);gl.disableVertexAttribArray(c.resolvePos);gpu.caustics=null;console.warn('ClearPath: analytic caustic fallback',e);return false;}
     }
@@ -5004,6 +5049,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           varying mediump float vLiquidDepth;
           uniform vec4 uReceiverBounds;
           uniform sampler2D uSceneReceiver;
+          uniform sampler2D uPhotonAtlas;
+          uniform float uPhotonReady,uPhotonExtent;
           uniform float uSceneReady;
           // Project the exiting ray onto the same receiver plane as caustics.
           // Pixel coordinates use a downward-positive chart coordinate system.
@@ -5824,6 +5871,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 newWater=traced+inScatter+surfaceFocused*wet;
               water=mix(water,newWater,.82*confidence);
             }
+            if(uPhotonReady>.5){
+              vec2 uv=vec2(.5+p.x/(2.*uPhotonExtent),.5-p.y/(2.*uPhotonExtent));
+              vec3 photons=texture2D(uPhotonAtlas,uv).rgb;
+              float density=max(photons.r,max(photons.g,photons.b));
+              // Suppress sparse deposits and preserve high-density refracted folds.
+              float gate=smoothstep(.018,.11,density);
+              water+=photons*gate*2.2*wet*exp(-extinction*thickness*.25);
+            }
             vec3 col=mix(air,water,wet);
             // Dielectric reflectance with a narrow polished softbox reflection.
             col=mix(col,environment(reflected),clamp(fresnel*(uMaterialMode>.5?.24:.78),0.,1.));
@@ -5958,7 +6013,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.deleteShader(vs);gl.deleteShader(fs);
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
         const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady'])loc[name]=gl.getUniformLocation(program,name);
+        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady','uPhotonAtlas','uPhotonReady','uPhotonExtent'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         const meshPosition=gl.getAttribLocation(program,'aMeshPosition'),meshScale=gl.getUniformLocation(program,'uMeshScale'),meshMode=gl.getUniformLocation(program,'uMeshMode');
         const meshBuffer=gl.createBuffer(),meshIndices=gl.createBuffer(),meshNormals=gl.createBuffer();
@@ -6059,6 +6114,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const liquidField=cpLiquidStep(arc,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,gap);
         const waterTexture=cpGPUWaterStep(gpu,arc,gravityKey,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves);
         gpu.currentWater=waterTexture;
+        const atlas=arc._cpPhotonAtlas;gl.useProgram(program);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,atlas?.tex||gpu.receiverTexture||null);gl.uniform1i(loc.uPhotonAtlas,5);gl.uniform1f(loc.uPhotonReady,!projection&&atlas?.ready&&gpu.caustics===atlas.owner?1:0);gl.uniform1f(loc.uPhotonExtent,(atlas?.extent||extent)*pixelScale);gl.activeTexture(gl.TEXTURE0);
         chart.canvas.dataset.liquidEngine=waterTexture?'gpu-ray-transport':(motion?'legacy-fallback':'reduced-motion');
         gl.bindFramebuffer(gl.FRAMEBUFFER,useHDR?gpu.hdr.targets.scene.fb:null);gl.viewport(0,0,size,size);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,waterTexture||gpu.receiverTexture||null);gl.uniform1i(loc.uGPUWater,4);gl.uniform1f(loc.uGPUWaterReady,waterTexture?1:0);gl.activeTexture(gl.TEXTURE0);
