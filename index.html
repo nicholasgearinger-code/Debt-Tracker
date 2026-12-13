@@ -3083,6 +3083,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 </style>
 <style>
 .cp-fps-meter{display:block;width:max-content;max-width:100%;margin:4px auto 8px;padding:4px 9px;border-radius:8px;background:rgba(100,116,139,.10);color:var(--text-sub,#64748b);font:600 10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
+.cp-profile-panel{margin:4px auto 10px;padding:8px 10px;max-width:100%;width:max-content;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.55 ui-monospace,monospace;color:var(--text-sub,#64748b);background:rgba(100,116,139,.08);border-radius:8px}.cp-profile-panel[hidden]{display:none}.cp-fps-meter{cursor:pointer}
 .cp-fps-meter[data-speed="good"]{color:#15966c}.cp-fps-meter[data-speed="mid"]{color:#b77919}.cp-fps-meter[data-speed="low"]{color:#dc5353}
 </style>
 </head>
@@ -3126,7 +3127,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     
                 <div class="chart-container debt-chart-container">
                     <canvas id="debtChart"></canvas>
-                    <span id="debtChart-fps" class="cp-fps-meter" title="Measured chart redraws per second">— FPS</span>
+                    <span id="debtChart-fps" class="cp-fps-meter" title="Measured chart redraws per second. Tap to toggle performance profiler.">— FPS</span>
                 </div>
     
                 <div id="debtSelection" class="debt-selection" role="status" aria-live="polite" hidden></div>
@@ -3193,7 +3194,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 
             <div class="chart-container">
                 <canvas id="budgetChart"></canvas>
-                <span id="budgetChart-fps" class="cp-fps-meter" title="Measured chart redraws per second">— FPS</span>
+                <span id="budgetChart-fps" class="cp-fps-meter" title="Measured chart redraws per second. Tap to toggle performance profiler.">— FPS</span>
             </div>
 
             <div class="custom-legend" id="budgetLegend"></div>
@@ -3675,6 +3676,70 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       chart._cpWaterImpulses.push({index,local,time:now});
       cpWaterDynamicWake(chart);
     }
+    // Phase 24.1: opt-in profiler. CPU wall times include submission and any
+    // browser stalls; GPU elapsed queries are asynchronous and never force a finish.
+    const cpProfile={enabled:false,active:null,gpu:new WeakMap()};
+    function cpProfileStage(name,fn){
+      const p=cpProfile.active;if(!p)return fn();
+      const t=performance.now();
+      try{return fn();}finally{p.stages[name]=(p.stages[name]||0)+performance.now()-t;p.calls[name]=(p.calls[name]||0)+1;}
+    }
+    function cpProfileGPUStart(chart,p){
+      const gpu=cpOcean3DGPU;if(!gpu||!p)return;
+      const gl=gpu.gl;let state=cpProfile.gpu.get(gl);
+      if(!state){state={ext:gl.getExtension('EXT_disjoint_timer_query'),pending:[]};cpProfile.gpu.set(gl,state);}
+      const ext=state.ext;if(!ext){chart._cpProfileGPUStatus='unsupported';return;}
+      try{
+        const disjoint=gl.getParameter(ext.GPU_DISJOINT_EXT);
+        if(disjoint){for(const q of state.pending)ext.deleteQueryEXT(q.query);state.pending=[];chart._cpProfileGPUStatus='disjoint';return;}
+        while(state.pending.length&&ext.getQueryObjectEXT(state.pending[0].query,ext.QUERY_RESULT_AVAILABLE_EXT)){
+          const q=state.pending.shift(),ms=ext.getQueryObjectEXT(q.query,ext.QUERY_RESULT_EXT)/1e6;ext.deleteQueryEXT(q.query);
+          if(Number.isFinite(ms)){q.chart._cpProfileGPUms=ms;q.chart._cpProfileGPUStatus='sampled';q.chart._cpProfileGPUAt=performance.now();}
+        }
+        if(state.pending.length>=3||p.seq%12!==0)return;
+        const query=ext.createQueryEXT();if(!query)return;
+        ext.beginQueryEXT(ext.TIME_ELAPSED_EXT,query);p.gpuQuery={state,query,chart};
+      }catch(e){chart._cpProfileGPUStatus='unavailable';}
+    }
+    function cpProfileGPUEnd(p){
+      if(!p?.gpuQuery)return;
+      const {state,query,chart}=p.gpuQuery;
+      try{state.ext.endQueryEXT(state.ext.TIME_ELAPSED_EXT);state.pending.push({query,chart});}catch(e){chart._cpProfileGPUStatus='unavailable';try{state.ext.deleteQueryEXT(query);}catch(_){}}
+    }
+    function cpProfileDraw(chart){
+      if(!cpProfile.enabled)return chart.draw();
+      const seq=(chart._cpProfileSeq||0)+1;chart._cpProfileSeq=seq;
+      const p={seq,stages:{},calls:{}};const previous=cpProfile.active;
+      cpProfileGPUStart(chart,p);cpProfile.active=p;
+      const t=performance.now();
+      try{return chart.draw();}finally{
+        p.cpu=performance.now()-t;cpProfile.active=previous;cpProfileGPUEnd(p);
+        const list=chart._cpProfileFrames||(chart._cpProfileFrames=[]);
+        list.push(p);if(list.length>60)list.shift();
+      }
+    }
+    function cpProfilePanel(chart){
+      const meter=document.getElementById(chart.canvas.id+'-fps');if(!meter)return;
+      let panel=document.getElementById(chart.canvas.id+'-profile');
+      if(!panel){panel=document.createElement('pre');panel.id=chart.canvas.id+'-profile';panel.className='cp-profile-panel';meter.after(panel);}
+      panel.hidden=!cpProfile.enabled;
+      if(!cpProfile.enabled)return;
+      const list=chart._cpProfileFrames||[];if(!list.length){panel.textContent='Collecting timing samples…';return;}
+      const avg=k=>list.reduce((s,p)=>s+(p.stages[k]||0),0)/list.length;
+      const cpu=list.reduce((s,p)=>s+p.cpu,0)/list.length;
+      const sorted=list.map(p=>p.cpu).sort((a,b)=>a-b);
+      const p95=sorted[Math.ceil(sorted.length*.95)-1];
+      const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
+      panel.textContent='PHASE 24.1 · '+list.length+' frames\\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\\nGPU elapsed: '+gpu+'\\nMaterial: '+avg('material').toFixed(1)+' ms\\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\\nReceiver upload: '+avg('upload').toFixed(1)+' ms\\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
+    }
+    document.addEventListener('click',e=>{
+      const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
+      cpProfile.enabled=!cpProfile.enabled;
+      document.querySelectorAll('.cp-profile-panel').forEach(p=>p.hidden=!cpProfile.enabled);
+      for(const id of ['debtChart','budgetChart']){
+        const chart=Chart.getChart(id);if(chart){chart._cpProfileFrames=[];cpProfilePanel(chart);}
+      }
+    });
     // Lightweight diagnostics: count completed chart draws, not RAF callbacks.
     function cpWaterFPS(chart,now){
       const meter=document.getElementById(chart.canvas.id+'-fps');if(!meter)return;
@@ -3688,6 +3753,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       meter.textContent=Math.round(fps)+' FPS · '+tier+' · '+(1000/Math.max(fps,.01)).toFixed(0)+' ms/frame'+((chart._cpOpticalQuality??1)===0?' · '+Math.round((chart._cpMaterialScale??1)*100)+'% native':'');
       meter.dataset.speed=fps>=28?'good':fps>=18?'mid':'low';
       chart.canvas.dataset.fps=fps.toFixed(1);
+      if(cpProfile.enabled)cpProfilePanel(chart);
       f.start=now;f.count=0;
     }
     function cpWaterDynamicWake(chart){
@@ -3711,7 +3777,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             if((chart._cpOpticalQuality??1)===0||chart._cpFrameInterval>36)chart._cpCameraInterleave=true;
             else if(chart._cpFrameInterval<31)chart._cpCameraInterleave=false;
             chart.canvas.dataset.cameraInterleave=chart._cpCameraInterleave?'2-phase':'full';
-            chart.draw();
+            cpProfileDraw(chart);
             const elapsed=performance.now()-began;
             chart._cpDrawMs=(chart._cpDrawMs??elapsed)*.85+elapsed*.15;
             chart._cpDrawCount=(chart._cpDrawCount||0)+1;
@@ -6836,7 +6902,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const phases=quality===0?((chart._cpFrameInterval??33)>36?4:3):2;
         if(interleave&&tile?.owner===gpu&&tile.key===tileKey&&tile.impulse===latestImpulse&&
           frameId-tile.frame>0&&frameId-tile.frame<phases&&((frameId+index)%phases!==0)){
-          ctx.drawImage(tile.canvas,dx,dy,dw,dh);
+          cpProfileStage('copy',()=>ctx.drawImage(tile.canvas,dx,dy,dw,dh));
           chart.canvas.dataset.cameraInterleave=phases+'-phase';
           return true;
         }
@@ -6928,7 +6994,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         let snapshot=arc._cpOpticalSnapshot;
         if(!snapshot||snapshot.frame!==chart._cpOpticalFrameId||snapshot.key!==gravityKey||snapshot.owner!==gpu||projection){
           const field=cpLiquidStep(arc,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,gap);
-          const texture=cpGPUWaterStep(gpu,arc,gravityKey,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,quality);
+          const texture=cpProfileStage('fluid',()=>cpGPUWaterStep(gpu,arc,gravityKey,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,quality));
           snapshot=arc._cpOpticalSnapshot={frame:chart._cpOpticalFrameId,key:gravityKey,owner:gpu,field,texture};
         }
         const liquidField=snapshot.field,waterTexture=snapshot.texture;
@@ -6988,12 +7054,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           if(!tile||tile.owner!==gpu)tile=arc._cpCameraTile={owner:gpu,canvas:document.createElement('canvas')};
           const c=tile.canvas;
           if(c.width!==tw||c.height!==th){c.width=tw;c.height=th;}
-          const tc=c.getContext('2d');tc.globalCompositeOperation='copy';tc.drawImage(canvas,0,0);
+          const tc=c.getContext('2d');tc.globalCompositeOperation='copy';cpProfileStage('copy',()=>tc.drawImage(canvas,0,0));
           tile.key=tileKey;tile.impulse=latestImpulse;tile.frame=frameId;
-          ctx.drawImage(c,dx,dy,dw,dh);
+          cpProfileStage('copy',()=>ctx.drawImage(c,dx,dy,dw,dh));
         }else{
           if(!projection&&tile)tile.frame=-1;
-          ctx.drawImage(canvas,dx,dy,dw,dh);
+          cpProfileStage('copy',()=>ctx.drawImage(canvas,dx,dy,dw,dh));
         }
         return true;
       }catch(e){try{gpu.gl.bindFramebuffer(gpu.gl.FRAMEBUFFER,null);}catch(_){}cpOcean3DDisabled=true;cpOcean3DGPU=null;return false;}
@@ -7050,7 +7116,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             arc._cpOriginalDraw=arc.draw;
             arc.draw=function(ctx){
               ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='medium';ctx.globalAlpha*=cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
-              try{if(!cpOcean3DArc(chart,this,i,ctx))return cpPureWaterArc(chart,this,i,ctx);if((chart._cpOpticalQuality??1)===0)cpOceanCrispRim(chart,this,i,ctx);}finally{ctx.restore();}
+              try{if(!cpProfileStage('material',()=>cpOcean3DArc(chart,this,i,ctx)))return cpPureWaterArc(chart,this,i,ctx);if((chart._cpOpticalQuality??1)===0)cpOceanCrispRim(chart,this,i,ctx);}finally{ctx.restore();}
             };
           }
         });
@@ -7104,7 +7170,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             if(i<arcs.length){
               cc.save();
               try{cc.setTransform(ctx.getTransform());cc.globalAlpha=cpPrismFocusAlpha(chart,i,selected);
-                cpOcean3DArc(chart,arcs[i],i,cc,true);
+                cpProfileStage('receiver',()=>cpOcean3DArc(chart,arcs[i],i,cc,true));
               }finally{cc.restore();}
             }
             if(p.index>=arcs.length){
@@ -7121,7 +7187,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             try{
               arcs.forEach((segment,i)=>{
                 ctx.globalAlpha=cpPrismFocusAlpha(chart,i,selected);
-                cpOcean3DArc(chart,segment,i,ctx,true);
+                cpProfileStage('receiver',()=>cpOcean3DArc(chart,segment,i,ctx,true));
               });
             }finally{ctx.restore();}
             // Cache the receiver before any glass is drawn. Copy at native size
@@ -7130,13 +7196,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             if(c.width!==chart.canvas.width||c.height!==chart.canvas.height){c.width=chart.canvas.width;c.height=chart.canvas.height;}
             const cc=c.getContext('2d');cc.globalCompositeOperation='copy';cc.drawImage(chart.canvas,0,0);
             cache.key=key;cache.time=chart._cpOpticalFrameTime;cache.valid=true;
-            cpOceanCaptureReceiver(chart,gpu);
+            cpProfileStage('upload',()=>cpOceanCaptureReceiver(chart,gpu));
           }else{
             ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='copy';ctx.drawImage(cache.canvas,0,0);ctx.restore();
             const receiver=chart._cpReceiverGPU;
-            if(cache.uploadPending){cache.uploadPending=false;cpOceanCaptureReceiver(chart,gpu);}
+            if(cache.uploadPending){cache.uploadPending=false;cpProfileStage('upload',()=>cpOceanCaptureReceiver(chart,gpu));}
             else if(receiver?.owner===gpu&&receiver.ready){gpu.receiverTexture=receiver.texture;gpu.receiverChart=chart;gpu.receiverReady=true;}
-            else cpOceanCaptureReceiver(chart,gpu);
+            else cpProfileStage('upload',()=>cpOceanCaptureReceiver(chart,gpu));
           }
           chart.canvas.dataset.receiverInterval=String(interval);
         }
