@@ -5046,6 +5046,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         chart.canvas.dataset.externalCaustics=c.external?'coherent-caustics-8192':'legacy';
         chart.canvas.dataset.causticRange=c.receiverHDR?'half-float':'rgba8';
+        chart.canvas.dataset.opticalFrame=String(chart._cpOpticalFrameId||0);
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.useProgram(c.resolve);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(c.resolvePos);gl.vertexAttribPointer(c.resolvePos,2,gl.FLOAT,false,0,0);
         gl.bindTexture(gl.TEXTURE_2D,c.tex);gl.uniform1i(c.r.rays,0);gl.uniform2f(c.r.texel,1/n,1/n);gl.uniform3f(c.r.color,...rgb);
@@ -5076,7 +5077,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             for(let layer=1;layer<=2;layer++){gl.uniform1f(c.t.photonLayer,layer);gl.drawArrays(gl.POINTS,0,c.count);}
           }
           gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);
-          atlas.extent=extent;atlas.ready=true;
+          atlas.extent=extent;atlas.ready=true;atlas.frame=chart._cpOpticalFrameId;
         }else atlas.ready=false;
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);
         return true;
@@ -6339,7 +6340,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const rgb=color[index%color.length].slice(1).match(/../g).map(v=>parseInt(v,16)/255);
         const gap=span>=Math.PI*2-.0001?0:Math.min(span*.12,1.6/Math.max(mid,1));
         const motion=!cpWaterMotion.matches;
-        const now=motion?performance.now():0;
+        // 19.7.6: projection and material passes share one simulation clock.
+        const now=motion?(chart._cpOpticalFrameTime??performance.now()):0;
         const waves=(chart._cpWaterImpulses||[]).filter(w=>w.index===index);
         const arcSpan=Math.min(Math.PI*2,span-2*gap);
         const full=arcSpan>=Math.PI*2-.001;
@@ -6405,10 +6407,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           gravity={key:gravityKey,level:ys[Math.floor((ys.length-1)*.12)]||0};
           arc._cpGravity=gravity;
         }
-        const liquidField=cpLiquidStep(arc,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,gap);
-        const waterTexture=cpGPUWaterStep(gpu,arc,gravityKey,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves);
+        let snapshot=arc._cpOpticalSnapshot;
+        if(!snapshot||snapshot.frame!==chart._cpOpticalFrameId||snapshot.key!==gravityKey||snapshot.owner!==gpu||projection){
+          const field=cpLiquidStep(arc,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,gap);
+          const texture=cpGPUWaterStep(gpu,arc,gravityKey,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves);
+          snapshot=arc._cpOpticalSnapshot={frame:chart._cpOpticalFrameId,key:gravityKey,owner:gpu,field,texture};
+        }
+        const liquidField=snapshot.field,waterTexture=snapshot.texture;
         gpu.currentWater=waterTexture;
-        const atlas=arc._cpPhotonAtlas;gl.useProgram(program);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,atlas?.tex||gpu.receiverTexture||null);gl.uniform1i(loc.uPhotonAtlas,5);gl.uniform1f(loc.uPhotonReady,!projection&&atlas?.ready&&gpu.caustics===atlas.owner?1:0);gl.uniform1f(loc.uPhotonExtent,(atlas?.extent||extent)*pixelScale);gl.uniform1f(loc.uPhotonTexel,1/Math.max(1,atlas?.n||1));gl.activeTexture(gl.TEXTURE0);
+        const atlas=arc._cpPhotonAtlas;gl.useProgram(program);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,atlas?.tex||gpu.receiverTexture||null);gl.uniform1i(loc.uPhotonAtlas,5);gl.uniform1f(loc.uPhotonReady,!projection&&atlas?.ready&&atlas.frame===chart._cpOpticalFrameId&&gpu.caustics===atlas.owner?1:0);gl.uniform1f(loc.uPhotonExtent,(atlas?.extent||extent)*pixelScale);gl.uniform1f(loc.uPhotonTexel,1/Math.max(1,atlas?.n||1));gl.activeTexture(gl.TEXTURE0);
         chart.canvas.dataset.liquidEngine=waterTexture?'gpu-ray-transport':(motion?'legacy-fallback':'reduced-motion');
         gl.bindFramebuffer(gl.FRAMEBUFFER,useHDR?gpu.hdr.targets.scene.fb:null);gl.viewport(0,0,size,size);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,waterTexture||gpu.receiverTexture||null);gl.uniform1i(loc.uGPUWater,4);gl.uniform1f(loc.uGPUWaterReady,waterTexture?1:0);gl.activeTexture(gl.TEXTURE0);
@@ -6484,6 +6491,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       afterEvent(chart,args){if(chart.canvas?.id==='cpPayoffChart'&&args.event.type==='mouseout')chart._cpPayoffLens?.classList.remove('is-visible');},
       beforeDatasetsDraw(chart){
         if(!['debtChart','budgetChart'].includes(chart.canvas?.id))return;
+        chart._cpOpticalFrameTime=performance.now();
+        chart._cpOpticalFrameId=(chart._cpOpticalFrameId||0)+1;
         const arcs=chart.getDatasetMeta(0).data,arc=arcs.find(a=>a.outerRadius>0);
         if(!arc)return;
         const {ctx}=chart,{x,y,outerRadius,innerRadius}=arc;
