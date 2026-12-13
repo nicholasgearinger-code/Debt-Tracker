@@ -5442,7 +5442,38 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 receiverAlbedo=vec3(.70,.82,.91);
             vec3 backdrop=mix(receiverAlbedo,max(env,vec3(0.)),.58);
             backdrop=mix(backdrop,greenScene,.72*uSceneReady*(1.-tir));
-            vec3 water=backdrop*beamTrans*(1.-rearF*.25)+inScatter;
+            // 18.5: preserve the low-radiance interior of the studio and
+            // integrate one additional water-side reflected path. The free
+            // surface can act as a mirror above the critical angle.
+            float deepCore=smoothstep(.28,1.55,lightPath);
+            vec3 transmittedBackdrop=mix(backdrop, min(backdrop,env), deepCore*.68);
+            vec3 water=transmittedBackdrop*beamTrans*(1.-rearF)+inScatter;
+            if(validPath && wetEntry){
+              vec3 internalRay=reflect(cavityRay,exitN);
+              float wallDistance=cpSectionHit(rearPoint+internalRay*.003,internalRay,innerAxes,radial,true);
+              float denom=dot(internalRay,freeN);
+              float surfaceDistance=-dot(rearPoint-surfaceAnchor,freeN)/max(denom,.0001);
+              if(denom>.0001 && surfaceDistance>.003 && surfaceDistance<wallDistance){
+                vec3 hit=rearPoint+internalRay*surfaceDistance;
+                float Fwater=cpDielectric(denom,1.333);
+                vec3 reflectedWater=reflect(internalRay,freeN);
+                float nextWall=cpSectionHit(hit+reflectedWater*.003,reflectedWater,innerAxes,radial,true);
+                vec3 reflectedSource=environment(reflectedWater);
+                vec3 airRay=refract(internalRay,-freeN,1.333);
+                vec3 airSource=environment(airRay);
+                if(nextWall>.003){
+                  vec3 wallHit=hit+reflectedWater*nextWall;
+                  vec3 wallNormal=cpSectionNormal(wallHit,innerAxes,radial);
+                  vec3 glassOut=cpTransmit(reflectedWater,-wallNormal,1.333/1.46);
+                  vec3 outside=cpTransmit(glassOut,-wallNormal,1.46);
+                  reflectedSource=cpReceiverSample(p+(wallHit.xy-frontPoint.xy)*halfW,outside,halfW,environment(outside));
+                }
+                vec3 bounceLight=Fwater*reflectedSource*exp(-extinction*max(0.,nextWall))+(1.-Fwater)*airSource;
+                water+=bounceLight*exp(-extinction*(lightPath+surfaceDistance))*rearF;
+              }else{
+                water+=environment(bouncedExit)*exp(-extinction*(lightPath+max(0.,wallDistance)))*rearF;
+              }
+            }
             // Thin-path edge illumination comes from the existing studio and
             // receiver radiance filtered through the same calibrated dye.
             // Redistribute the transmitted component instead of adding emission.
@@ -5451,7 +5482,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 edgeRadiance=mix(backdrop,environment(ray),.30);
             water=mix(water,edgeRadiance*thinTransmission*(1.-rearF*.25)+inScatter,
                       thinPath*.22*wet);
-            water+=environment(vec3(.08,.78,-.62))*receiverAlbedo*beamTrans*.24*lowerLight;
+            water+=environment(vec3(.08,.78,-.62))*receiverAlbedo*beamTrans*.12*lowerLight;
             float internalReflect=tir*smoothstep(.35,.96,abs(opticalU))*wet;
             water=mix(water,environment(bouncedExit)*exp(-extinction*lightPath*1.35),internalReflect*.45);
             // Preserve legible chamber hues while keeping thin paths transparent.
@@ -5459,11 +5490,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 surfaceReflection=reflect(-view,surfaceNormal);
             // 18.4: finite emitter reflection on the reconstructed rolling surface.
             float surfaceGlint=clamp(cpOceanStudioLight(surfaceReflection)*.82,0.,3.2);
-            float surfaceFresnel=cpDielectric(abs(surfaceNormal.z),1./1.333);
-            vec3 surfaceRay=refract(-view,surfaceNormal,1./1.333);
-            vec3 surfaceOptics=mix(environment(surfaceRay)*transmission+brightTint*.23,environment(surfaceReflection),surfaceFresnel*.66);
+            float surfaceFresnel=cpDielectric(abs(dot(ray,surfaceNormal)),1.333);
+            vec3 interfaceN=dot(ray,surfaceNormal)>0.?-surfaceNormal:surfaceNormal;
+            vec3 surfaceRay=cpTransmit(ray,interfaceN,1.333);
+            vec3 surfaceOptics=mix(environment(surfaceRay)*transmission,environment(reflect(ray,interfaceN))*exp(-extinction*lightPath*.28),surfaceFresnel);
             float curvatureFocus=clamp(1./max(.38,1.-curvature*2.3),.65,2.4);
-            water=mix(water,surfaceOptics,surfaceBand*(.42+.36*surfaceFresnel));
+            water=mix(water,surfaceOptics,surfaceBand*(.30+.55*surfaceFresnel));
             water+=environment(surfaceReflection)*surfaceGlint*surfaceBand*.43*curvatureFocus;
             // 18.1: local inverse ray-bundle reconstruction inside the water.
             // Trace neighboring rays from the curved front glass into the
