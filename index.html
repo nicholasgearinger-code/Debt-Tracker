@@ -4443,7 +4443,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         vec3 sigma;
         if(n.r>.95&&n.g>.62&&n.g>n.b*1.23){
           // Champagne: preserve red and green, preferentially absorb blue.
-          sigma=vec3(.10,.28,1.05);
+          sigma=vec3(.055,.18,1.12);
         }else if(n.g>=n.b*.88&&n.g>n.r*1.28){
           // Aqua/teal: preserve green and blue transmission.
           float teal=smoothstep(.95,1.40,n.g/max(n.b,.001));
@@ -4451,7 +4451,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }else if(n.b>.95&&n.r<n.b*.60&&n.g>n.r*1.15){
           // Sapphire: stronger red absorption, luminous cyan in thinner paths.
           float aqua=smoothstep(.60,.94,n.g);
-          sigma=mix(vec3(2.12,.70,.12),vec3(1.72,.25,.09),aqua);
+          sigma=mix(vec3(2.30,.42,.075),vec3(1.82,.19,.065),aqua);
         }else if(n.b>.90&&n.r>.60){
           // Amethyst: green absorbs more strongly than red and blue.
           sigma=vec3(.64,1.35,.14);
@@ -4676,7 +4676,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec2 axis=normalize(vec2(beamAxis.x,-beamAxis.y));
           float along=dot(p,axis),across=dot(p,vec2(-axis.y,axis.x));
           float d=along*along*2.4+across*across*8.5;
-          vec3 e=exp(-d)*(1.-smoothstep(.72,1.,dot(p,p)))*energy*.12;
+          vec3 e=exp(-d*.64)*(1.-smoothstep(.55,1.,dot(p,p)))*energy*.095;
           gl_FragColor=vec4(e,0.);
         }`;
       const quadVS='attribute vec2 aPosition;varying mediump vec2 uv;void main(){uv=aPosition*.5+.5;gl_Position=vec4(aPosition,0.,1.);}';
@@ -4700,12 +4700,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float weightSum=0.;
           for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){
             vec2 offset=vec2(float(i),float(j));
-            float weight=exp(-dot(offset,offset)*.85);
+            float weight=exp(-dot(offset,offset)*.62);
             core+=texture2D(rays,uv+offset*texel*.85).rgb*weight;
             weightSum+=weight;
           }
           core/=weightSum;
-          vec3 irradiance=(core*.62+texture2D(rays,uv).rgb*.38)*4.1;
+          // Reject weak isolated deposits; retain coherent high-density light.
+          float density=max(core.r,max(core.g,core.b));
+          float support=smoothstep(.008,.048,density);
+          vec3 irradiance=core*5.0*support;
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -5350,19 +5353,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 edgeRadiance=mix(backdrop,environment(ray),.30);
             water=mix(water,edgeRadiance*thinTransmission*(1.-rearF*.25)+inScatter,
                       thinPath*.22*wet);
-            water+=environment(vec3(.08,.78,-.62))*receiverAlbedo*beamTrans*.10*lowerLight;
+            water+=environment(vec3(.08,.78,-.62))*receiverAlbedo*beamTrans*.24*lowerLight;
             float internalReflect=tir*smoothstep(.35,.96,abs(opticalU))*wet;
             water=mix(water,environment(bouncedExit)*exp(-extinction*lightPath*1.35),internalReflect*.45);
             // Preserve legible chamber hues while keeping thin paths transparent.
             water=mix(water,base*beamTrans,.045*smoothstep(.15,1.2,lightPath));
             vec3 surfaceReflection=reflect(-view,surfaceNormal);
-            float surfaceGlint=pow(max(0.,dot(surfaceReflection,normalize(vec3(-.3,.8,.55)))),22.);
+            float surfaceGlint=clamp(cpOceanStudioLight(surfaceReflection)*.45,0.,2.);
             float surfaceFresnel=cpDielectric(abs(surfaceNormal.z),1./1.333);
             vec3 surfaceRay=refract(-view,surfaceNormal,1./1.333);
             vec3 surfaceOptics=mix(environment(surfaceRay)*transmission+brightTint*.23,environment(surfaceReflection),surfaceFresnel*.66);
             float curvatureFocus=clamp(1./max(.38,1.-curvature*2.3),.65,2.4);
             water=mix(water,surfaceOptics,surfaceBand*.60);
-            water+=vec3(.78,.95,1.)*surfaceGlint*surfaceBand*.38*curvatureFocus;
+            water+=environment(surfaceReflection)*surfaceGlint*surfaceBand*.28*curvatureFocus;
             float opticalArc=.35+.65*pow(.5+.5*cos(angle*3.0-.75),2.);
             float focused=exp(-pow(abs((u+.70)*5.4),2.));
             water+=brightTint*focused*(.045+.12*max(0.,radial.y))*opticalArc;
@@ -5374,7 +5377,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             water+=lensTint*innerBounce*(.045+.10*opticalArc);
             // Broad transmitted light is concentrated by the rounded chamber floor.
             float bottomLens=exp(-pow(abs((u-.48)*2.5),2.))*smoothstep(-.35,.8,radial.y);
-            water+=lensTint*bottomLens*(.05+.11*opticalArc);
+            water+=environment(bouncedExit)*exp(-extinction*max(.10,lightPath*.48))*bottomLens*.32;
             float light=max(0.,dot(normal,normalize(vec3(-.4,-.55,.85))));
             float spec=pow(max(0.,dot(normal,normalize(vec3(-.25,-.4,.88)))),65.);
             float spec2=pow(max(0.,dot(normal,normalize(vec3(.60,.40,.78)))),38.);
@@ -5409,7 +5412,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float trough=exp(-pow(abs(foldDistance-.12)*7.,2.))*foldGate;
             water*=1.-trough*.24;
             water+=lensTint*exp(-foldDistance*foldDistance*18.)*foldGate*.31;
-            water+=mix(brightTint,vec3(1.),.62)*(foldLight*.64+foldBack*.25);
+            water+=environment(surfaceReflection)*exp(-extinction*max(.12,lightPath*.42))*(foldLight*.55+foldBack*.19)*curvatureFocus;
             // A second curved lens sheet, visible through the first in the lower arc.
             float rearFold=opticalU+.31+.22*sin(angle*5.1-clock*.43+.6);
             float rearPacket=pow(.5+.5*cos(angle*3.6+clock*.31-1.1),4.);
@@ -5448,9 +5451,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=vec3(.72,.93,1.)*surfaceBand*.075;
             float glassSeam=exp(-pow(abs((sdf+glassWidth*.58)/.85),2.));
             col=mix(col,mix(base,vec3(.84,.97,1.),.55),bevelBody*(.12+.14*wet));
-            col=mix(col,vec3(.96,.99,1.),shellEdge*(.70+.30*bevelLight));
+            col=mix(col,vec3(.96,.99,1.),shellEdge*(.78+.22*bevelLight));
             col=mix(col,mix(base*.40,vec3(.08,.20,.36),.22),glassSeam*(.34+.34*fresnel));
-            col=mix(col,mix(brightTint,vec3(1.),.78),shellInner*(.70+.30*bevelLight));
+            col=mix(col,mix(brightTint,vec3(1.),.86),shellInner*(.75+.25*bevelLight));
             float glintGate=pow(.5+.5*sin(angle*5.3+clock*.28),22.);
             float glintCore=pow(.5+.5*sin(angle*5.3+clock*.28),70.);
             // High-energy highlights are tracked independently from the base color.
@@ -5498,7 +5501,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float F=cpDielectric(ci,1.333);
               vec3 rr=reflect(bubbleView,bn);
               vec3 insideRay=refract(bubbleView,bn,1.333);
-              vec3 reflectedBubble=environment(rr)*exp(-extinction*min(nearestT,.8));
+              // Reflected rays see both studio lights and surrounding transmitted liquid.
+              vec3 bubbleSurround=mix(backdrop,col,.48);
+              vec3 reflectedBubble=mix(bubbleSurround,environment(rr),.62)*exp(-extinction*min(nearestT,.32));
               vec3 optics=reflectedBubble;
               if(dot(insideRay,insideRay)>.001){
                 // Exact far intersection of the ray with the spherical air cavity.
@@ -5525,7 +5530,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float mask=smoothstep(0.,.12,ci)*submerged;
               bubble=F*mask;
               bubbleHighlight=cpOceanStudioLight(rr)*F*mask;
-              col=mix(col,optics+inScatter*.35,mask*.96);
+              // Preserve the transparent liquid behind the sphere and limit dark
+              // grazing silhouettes. Brightness still follows dielectric reflection.
+              vec3 bubbleRadiance=mix(col,optics+inScatter*.35,.72);
+              float studioReflection=cpOceanStudioLight(rr);
+              bubbleRadiance+=environment(rr)*F*min(1.,studioReflection)*.16;
+              col=mix(col,bubbleRadiance,mask);
             }
             float alpha=mix(.018,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.44+fresnel*.20+meniscus*.38+spec*.26+bubble*.17+shellEdge*.65+shellInner*.30+cpOceanStudioLight(reflected)*.35;
             // Highlight-only shoulder: retain the existing liquid colors below .78,
