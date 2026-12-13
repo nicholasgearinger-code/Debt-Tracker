@@ -4418,6 +4418,21 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       {axis:[-.38,-.63,.69],half:[.48,.12],radiance:[2.65,2.597,2.4645]},
       {axis:[.68,.32,.66],half:[.075,.54],radiance:[1.9825,2.9575,3.25]}
     ];
+    // Shared dimensionless RGB optical coefficients for dyed water.
+    // Absorption and scattering are expressed per chamber half-width.
+    const CP_OCEAN_VOLUME_GLSL=`
+      vec3 cpDyeAbsorption(vec3 dye){
+        vec3 pigment=dye/max(max(dye.r,dye.g),max(dye.b,.01));
+        float low=min(pigment.r,min(pigment.g,pigment.b));
+        vec3 purified=clamp((pigment-vec3(low*.60))/max(1.-low*.60,.05),vec3(.045),vec3(1.));
+        return -log(clamp(purified,vec3(.045),vec3(.98)))*1.04+vec3(.035,.018,.012);
+      }
+      vec3 cpLiquidScatter(){return vec3(.035,.044,.056);}
+      float cpLiquidPhase(float mu){
+        float g=.38;
+        return (1.-g*g)/pow(max(.08,1.+g*g-2.*g*mu),1.5);
+      }
+    `;
     function cpOceanRayCaustics(gl,shader){
       const vsSrc=`
         precision highp float;
@@ -4430,6 +4445,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform vec3 dye;
         uniform float sampleWeight;
         varying mediump vec3 energy;
+        ${CP_OCEAN_VOLUME_GLSL}
         float fresnelT(vec3 I,vec3 N,float eta){
           float c=clamp(-dot(I,N),0.,1.);float s2=eta*eta*(1.-c*c);
           if(s2>=1.)return 0.;float t=sqrt(1.-s2);
@@ -4527,7 +4543,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           if(t<0.)return;
           vec2 hit=exitP.xy+outRay.xy*t;
           vec3 pigment=dye/max(max(dye.r,dye.g),max(dye.b,.01));
-          vec3 sigma=-log(clamp(pigment,vec3(.035),vec3(.98)))*.72;
+          vec3 sigma=cpDyeAbsorption(dye)+cpLiquidScatter();
           energy=sourceRadiance*solidAngleWeight*sampleWeight*incidence*throughput*exp(-sigma*waterLength);
           float edge=min(tile.x-abs(hit.x),tile.x-abs(hit.y));
           float outward=length(hit)-(radius+h);
@@ -4718,6 +4734,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           uniform float uProjectionPass;
           uniform float uHDR;
           ${CP_OCEAN_DISPLAY_GLSL}
+          ${CP_OCEAN_VOLUME_GLSL}
           vec4 cpMaterialOutput(vec3 c,float a){
             a=clamp(a,0.,1.);
             vec3 linear=cpLinear(clamp(c,0.,6.));
@@ -5084,8 +5101,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 pigment=uColor/max(max(uColor.r,uColor.g),max(uColor.b,.01));
             float low=min(pigment.r,min(pigment.g,pigment.b));
             vec3 base=clamp((pigment-vec3(low*.78))/max(1.-low*.78,.05),vec3(.025),vec3(1.));
-            vec3 absorption=-log(clamp(base,vec3(.045),vec3(.97)))*.56;
-            vec3 transmission=exp(-absorption*thickness*.92);
+            vec3 absorption=cpDyeAbsorption(uColor);
+            vec3 scattering=cpLiquidScatter();
+            vec3 extinction=absorption+scattering;
+            vec3 transmission=exp(-extinction*thickness);
             vec3 glassRay=refract(-view,normal,1./1.46);
             // Trace the front-wall ray to an inset curved interface. The exit
             // normal varies with the actual displaced intersection, not just the UV.
@@ -5132,25 +5151,38 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // transmitted light enters from the upper softbox and lower curved wall.
             float upperLight=exp(-pow(abs((u+.34+.24*radial.y)*2.1),2.))*(.18+.82*max(0.,-radial.y));
             float lowerLight=exp(-pow(abs((opticalU-.38)*2.4),2.))*(.12+.88*max(0.,radial.y));
+            // Single-scattering radiative transfer along the viewing ray.
+            // Four midpoint samples integrate attenuated incident radiance;
+            // direct transmission and scattered energy use the same extinction.
             float lightPath=thickness/max(abs(ray.z),.58);
-            vec3 beamTrans=exp(-absorption*lightPath*.62);
-            vec3 water=mix(dyeLight*1.10,base*.21,opticalDepth);
-            water+=beamTrans*(.10+.29*upperLight+.36*lowerLight);
-            water+=env*beamTrans*(.10+.26*lowerLight+.20*upperLight);
-            // One diffuse receiver-bounce approximation: irradiance reflected
-            // by the pale card returns through the lower dielectric wall.
+            vec3 beamTrans=exp(-extinction*lightPath);
+            transmission=beamTrans;
+            vec3 keyDir=normalize(vec3(-.38,-.63,.69));
+            vec3 rimDir=normalize(vec3(.68,.32,.66));
+            vec3 keyRadiance=vec3(2.65,2.597,2.4645);
+            vec3 rimRadiance=vec3(1.9825,2.9575,3.25);
+            vec3 inScatter=vec3(0.);
+            float dsVolume=lightPath*.25;
+            for(int vi=0;vi<4;vi++){
+              float distance=(float(vi)+.5)*dsVolume;
+              float fraction=distance/max(lightPath,.001);
+              vec2 local=vec2(opticalU,clamp((fraction-.5)*thickness,-.95,.95));
+              float keyPath=max(.03,sqrt(max(.02,1.-local.x*local.x))-local.y)*.65;
+              float rimPath=max(.03,sqrt(max(.02,1.-local.x*local.x))+local.y)*.80;
+              vec3 incoming=keyRadiance*.27*exp(-extinction*keyPath)*cpLiquidPhase(dot(keyDir,ray))
+                           +rimRadiance*.21*exp(-extinction*rimPath)*cpLiquidPhase(dot(rimDir,ray));
+              inScatter+=exp(-extinction*distance)*scattering*incoming*dsVolume;
+            }
+            // Rear-wall illumination is transmitted through the dyed volume,
+            // with one bounded receiver bounce and no emissive liquid base.
             vec3 receiverAlbedo=vec3(.70,.82,.91);
-            float receiverVisibility=.5+.5*abs(normal.z);
-            float bounceF=cpDielectric(abs(ray.z),1.333/1.46);
-            vec3 bounceRadiance=environment(vec3(.08,.78,-.62))*receiverAlbedo*.16;
-            water+=bounceRadiance*beamTrans*(1.-bounceF)*receiverVisibility*(.22+.78*lowerLight);
-            water+=mix(base,vec3(.82,.98,1.),.22)*(upperLight*.26+lowerLight*.34);
-            // A broad directional shadow provides depth without muddying the hue.
-            float coreShade=exp(-opticalU*opticalU*3.5)*smoothstep(.45,1.6,thickness);
-            water*=1.-.22*coreShade*(.55+.45*max(0.,radial.x));
+            vec3 backdrop=mix(receiverAlbedo,max(env,vec3(0.)),.58);
+            vec3 water=backdrop*beamTrans*(1.-rearF*.25)+inScatter;
+            water+=environment(vec3(.08,.78,-.62))*receiverAlbedo*beamTrans*.10*lowerLight;
             float internalReflect=tir*smoothstep(.35,.96,abs(opticalU))*wet;
-            water+=mix(base,vec3(1.),.22)*internalReflect*.23;
-            water=mix(water,dyeLight*.35+env*transmission*.65,.22);
+            water=mix(water,environment(bouncedExit)*exp(-extinction*lightPath*1.35),internalReflect*.45);
+            // Preserve legible chamber hues while keeping thin paths transparent.
+            water=mix(water,base*beamTrans,.14*smoothstep(.15,1.2,lightPath));
             vec3 surfaceReflection=reflect(-view,surfaceNormal);
             float surfaceGlint=pow(max(0.,dot(surfaceReflection,normalize(vec3(-.3,.8,.55)))),22.);
             float surfaceFresnel=cpDielectric(abs(surfaceNormal.z),1./1.333);
@@ -5161,16 +5193,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             water+=vec3(.78,.95,1.)*surfaceGlint*surfaceBand*.38*curvatureFocus;
             float opticalArc=.35+.65*pow(.5+.5*cos(angle*3.0-.75),2.);
             float focused=exp(-pow(abs((u+.70)*5.4),2.));
-            water+=brightTint*focused*(.12+.30*max(0.,radial.y))*opticalArc;
-            water+=brightTint*exp(-pow(abs((u-.76)*7.),2.))*.19;
+            water+=brightTint*focused*(.045+.12*max(0.,radial.y))*opticalArc;
+            water+=brightTint*exp(-pow(abs((u-.76)*7.),2.))*.075;
             float depthShade=.83+.17*smoothstep(-.8,.8,radial.y*u);
             water*=depthShade;
             float innerBounce=exp(-pow(abs((u+.65)*5.),2.))*(.25+.75*max(0.,radial.y));
             vec3 lensTint=mix(brightTint,vec3(1.),.28);
-            water+=lensTint*innerBounce*(.13+.24*opticalArc);
+            water+=lensTint*innerBounce*(.045+.10*opticalArc);
             // Broad transmitted light is concentrated by the rounded chamber floor.
             float bottomLens=exp(-pow(abs((u-.48)*2.5),2.))*smoothstep(-.35,.8,radial.y);
-            water+=lensTint*bottomLens*(.12+.25*opticalArc);
+            water+=lensTint*bottomLens*(.05+.11*opticalArc);
             float light=max(0.,dot(normal,normalize(vec3(-.4,-.55,.85))));
             float spec=pow(max(0.,dot(normal,normalize(vec3(-.25,-.4,.88)))),65.);
             float spec2=pow(max(0.,dot(normal,normalize(vec3(.60,.40,.78)))),38.);
@@ -5190,7 +5222,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float sideSheet=exp(-pow(abs(opticalU+.18)*2.8,2.))*smoothstep(0.,.72,abs(radial.x))*wet;
             float surfaceGate=max(surfaceBand*.32,lowerSheet*.55);
             float wallGate=pow(clamp(abs(opticalU),0.,1.),3.)*sideSheet*.18;
-            water+=mix(brightTint,vec3(1.),.78)*surfaceCaustic*(surfaceGate+wallGate);
+            water+=mix(brightTint,vec3(1.),.78)*surfaceCaustic*(surfaceGate+wallGate)*.65;
             // No dark pattern overlay: retain a smooth, transparent liquid core.
             // A broad refracted wave fold near the lower rim, not a repeating stripe.
             // Curved optical wave sheets with distinct front and back lips and a darker trough.
@@ -5205,7 +5237,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float trough=exp(-pow(abs(foldDistance-.12)*7.,2.))*foldGate;
             water*=1.-trough*.24;
             water+=lensTint*exp(-foldDistance*foldDistance*18.)*foldGate*.31;
-            water+=mix(brightTint,vec3(1.),.62)*(foldLight*1.04+foldBack*.38);
+            water+=mix(brightTint,vec3(1.),.62)*(foldLight*.64+foldBack*.25);
             // A second curved lens sheet, visible through the first in the lower arc.
             float rearFold=opticalU+.31+.22*sin(angle*5.1-clock*.43+.6);
             float rearPacket=pow(.5+.5*cos(angle*3.6+clock*.31-1.1),4.);
