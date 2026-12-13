@@ -3082,8 +3082,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 #tab-overview .debt-overview-card .chart-container canvas,#tab-budget .chart-container canvas{filter:drop-shadow(0 2px 2px #286ba81c) drop-shadow(0 5px 7px #237eb61f)!important}
 </style>
 <style>
-.cp-fps-meter{display:block;width:max-content;max-width:100%;margin:4px auto 8px;padding:4px 9px;border-radius:8px;background:rgba(100,116,139,.10);color:var(--text-sub,#64748b);font:600 10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
-.cp-profile-panel{margin:4px auto 10px;padding:8px 10px;max-width:100%;width:max-content;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.55 ui-monospace,monospace;color:var(--text-sub,#64748b);background:rgba(100,116,139,.08);border-radius:8px}.cp-profile-panel[hidden]{display:none}.cp-fps-meter{cursor:pointer}
+.cp-fps-meter{display:block;width:max-content;max-width:100%;margin:4px auto 8px;padding:4px 9px;border-radius:8px;background:rgba(100,116,139,.10);color:var(--text-sub,#64748b);font:600 10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:auto;touch-action:manipulation}
+.cp-profile-panel{margin:4px auto 10px;padding:8px 10px;max-width:100%;width:max-content;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.55 ui-monospace,monospace;color:var(--text-sub,#64748b);background:rgba(100,116,139,.08);border-radius:8px}.cp-profile-panel[hidden]{display:none}.cp-fps-meter{cursor:pointer;border:0;appearance:none;-webkit-appearance:none}
 .cp-fps-meter[data-speed="good"]{color:#15966c}.cp-fps-meter[data-speed="mid"]{color:#b77919}.cp-fps-meter[data-speed="low"]{color:#dc5353}
 </style>
 </head>
@@ -3127,7 +3127,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     
                 <div class="chart-container debt-chart-container">
                     <canvas id="debtChart"></canvas>
-                    <span id="debtChart-fps" class="cp-fps-meter" title="Measured chart redraws per second. Tap to toggle performance profiler.">— FPS</span>
+                    <button type="button" id="debtChart-fps" class="cp-fps-meter" title="Measured chart redraws per second. Tap to toggle performance profiler." aria-expanded="true">— FPS</button><pre id="debtChart-profile" class="cp-profile-panel">Collecting timing samples…</pre>
                 </div>
     
                 <div id="debtSelection" class="debt-selection" role="status" aria-live="polite" hidden></div>
@@ -3194,7 +3194,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 
             <div class="chart-container">
                 <canvas id="budgetChart"></canvas>
-                <span id="budgetChart-fps" class="cp-fps-meter" title="Measured chart redraws per second. Tap to toggle performance profiler.">— FPS</span>
+                <button type="button" id="budgetChart-fps" class="cp-fps-meter" title="Measured chart redraws per second. Tap to toggle performance profiler." aria-expanded="true">— FPS</button><pre id="budgetChart-profile" class="cp-profile-panel">Collecting timing samples…</pre>
             </div>
 
             <div class="custom-legend" id="budgetLegend"></div>
@@ -3678,7 +3678,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     }
     // Phase 24.1: opt-in profiler. CPU wall times include submission and any
     // browser stalls; GPU elapsed queries are asynchronous and never force a finish.
-    const cpProfile={enabled:false,active:null,gpu:new WeakMap()};
+    const cpProfile={enabled:true,active:null,gpu:new WeakMap()};
     function cpProfileStage(name,fn){
       const p=cpProfile.active;if(!p)return fn();
       const t=performance.now();
@@ -3736,6 +3736,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
       cpProfile.enabled=!cpProfile.enabled;
       document.querySelectorAll('.cp-profile-panel').forEach(p=>p.hidden=!cpProfile.enabled);
+      document.querySelectorAll('.cp-fps-meter').forEach(b=>b.setAttribute('aria-expanded',String(cpProfile.enabled)));
       for(const id of ['debtChart','budgetChart']){
         const chart=Chart.getChart(id);if(chart){chart._cpProfileFrames=[];cpProfilePanel(chart);}
       }
