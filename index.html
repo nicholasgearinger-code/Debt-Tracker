@@ -5501,35 +5501,35 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             return h*uMotion;
           }
-          float cpSurfaceFocus(float x,float z,float distance,float clock,vec2 flow,float bend,float amp){
-            // Paraxial Snell mapping for light entering from the upper studio.
-            // Back-project the receiver to the free surface before evaluating
-            // the differential ray area; finite aperture limits singularities.
-            float sx=x+distance*.24;
-            float sz=z+distance*.32;
-            float phase=sx*2.35-clock*1.75;
-            float phaseB=sx*3.8+clock*1.12+.45*sin(phase);
-            vec3 H=cpCapillaryHessian(sx,sz,clock,flow);
-            H.x+=uMotion*(-.580*sin(phase)-1.038*sin(2.*phase+.65)-.024*pow(3.8+1.0575*cos(phase),2.)*sin(phaseB)-.05964*sin(phase)*cos(phaseB));
-            H.z+=2.*bend-3.61*amp*sin(sx*2.8-clock*1.36+.35*sin(phase)+1.9*sz);
-            // 19.3a: use the same simulated surface curvature as the camera.
-            // Sample over several lattice cells to avoid grid-scale glints.
-            if(uGPUWaterReady>.5){
-              float extent=uShape.x/uShape.y+1.;
-              vec2 uv=vec2(.5+.5*sx/extent,.5+sz/1.44);
-              vec2 ex=vec2(2./95.,0.),ez=vec2(0.,2./31.);
-              float c=cpGPUHeight(uv);
-              float hx=2.*extent*ex.x,hz=1.44*ez.y;
-              float xx=(cpGPUHeight(uv+ex)+cpGPUHeight(uv-ex)-2.*c)/(hx*hx);
-              float zz=(cpGPUHeight(uv+ez)+cpGPUHeight(uv-ez)-2.*c)/(hz*hz);
-              float xz=(cpGPUHeight(uv+ex+ez)-cpGPUHeight(uv+ex-ez)-cpGPUHeight(uv-ex+ez)+cpGPUHeight(uv-ex-ez))/(4.*hx*hz);
-              H+=clamp(vec3(xx,xz,zz),vec3(-3.),vec3(3.));
+          // Forward declaration: use the actual nonlinear wave geometry
+          // for the internal caustic receiver mapping.
+          float cpTraceHeight(float x,float z,float clock,vec2 flow);
+          vec2 cpInternalMap(vec2 q,float distance,float clock,vec2 flow,vec3 incident){
+            float e=.065;
+            float dx=(cpTraceHeight(q.x+e,q.y,clock,flow)-cpTraceHeight(q.x-e,q.y,clock,flow))/(2.*e);
+            float dz=(cpTraceHeight(q.x,q.y+e,clock,flow)-cpTraceHeight(q.x,q.y-e,clock,flow))/(2.*e);
+            vec3 n=normalize(vec3(dx,-1.,dz));
+            vec3 transmitted=refract(incident,n,1./1.333);
+            return q+transmitted.xz*distance/max(transmitted.y,.18);
+          }
+          float cpInternalFocus(vec2 receiver,float distance,float clock,vec2 flow,vec3 incident){
+            // Invert the forward Snell map locally, then measure the area
+            // of a neighboring ray bundle. Finite aperture regularizes folds.
+            vec2 q=receiver-incident.xz*distance/max(incident.y,.2);
+            float e=.075;
+            for(int i=0;i<2;i++){
+              vec2 error=receiver-cpInternalMap(q,distance,clock,flow,incident);
+              q+=clamp(error,vec2(-.32),vec2(.32))*.65;
             }
-            float L=distance*(1.-1./1.333);
-            float a=1.-L*H.x,b=-L*H.y,d=1.-L*H.z;
-            float determinant=a*d-b*b;
-            float density=1./sqrt(determinant*determinant+.075);
-            return clamp(density-1.,0.,2.5);
+            vec2 center=cpInternalMap(q,distance,clock,flow,incident);
+            vec2 a=(cpInternalMap(q+vec2(e,0.),distance,clock,flow,incident)-center)/e;
+            vec2 b=(cpInternalMap(q+vec2(0.,e),distance,clock,flow,incident)-center)/e;
+            float det=a.x*b.y-a.y*b.x;
+            float residual=length(center-receiver);
+            float aperture=.10+.055*distance;
+            float density=1./sqrt(det*det+aperture*aperture);
+            float support=exp(-residual*residual/max(.025,.045*distance));
+            return clamp(density-1.,0.,5.)*support;
           }
           float cpSurfaceDepth(float d,float tilt,float bend,float phase,float amp){
             return tilt*d+bend*d*d+amp*(sin(phase+1.9*d)-sin(phase));
@@ -6160,21 +6160,25 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // receiver slices, attenuated on both illumination and view paths.
             // Unlike the glass-only bundle, these folds move with the liquid.
             vec3 surfaceFocused=vec3(0.);
+            float internalPeak=0.;
+            // Sample three points along the visible submerged column. Each
+            // receives an inverse-mapped bundle from the upper studio emitter.
             for(int fi=0;fi<3;fi++){
               float fraction=(float(fi)+.5)/3.;
               float sampleZ=mix(-chord,cut,fraction);
-              float surfaceY=cpSurfaceDepth(sampleZ,tilt,bend,depthPhase,depthAmp)
-                            +cpCapillary(localX,sampleZ,clock,circulation);
+              float surfaceY=cpTraceHeight(localX,sampleZ,clock,circulation)-cpWaveGeometry(localX,0.,clock,uMotion);
               float waterBelow=max(0.,plane-surfaceY);
               float distance=clamp(waterBelow,0.,3.2);
-              float focus=cpSurfaceFocus(localX,sampleZ,distance,clock,circulation,bend,depthAmp);
+              vec3 incident=normalize(vec3(.26,.89,-.36));
+              float focus=cpInternalFocus(vec2(localX,sampleZ),distance,clock,circulation,incident);
+              internalPeak=max(internalPeak,focus);
               float gate=smoothstep(.045,.22,waterBelow);
               vec3 attenuation=exp(-extinction*(distance*.42+max(0.,cut-sampleZ)));
-              surfaceFocused+=keyRadiance*attenuation*focus*gate*.105;
+              surfaceFocused+=keyRadiance*attenuation*focus*gate*.18;
             }
             water+=focusedVolume*.30*wet+surfaceFocused*wet;
 
-            float foldLight=clamp(focusPeak*.22,0.,1.)*wet;
+            float foldLight=clamp(max(focusPeak*.22,internalPeak*.20),0.,1.)*wet;
             float foldDistance=1.-foldLight;
             float foldGate=wet;
             water+=focusedVolume*clamp(1.+curvature*.16,.65,1.5)*.06*wet;
@@ -6211,7 +6215,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 float gate=smoothstep(.065,.24,density);
                 integrated+=photons*gate*exp(-extinction*thickness*f)/3.;
               }
-              water+=integrated*1.35*wet;
+              water+=integrated*.75*wet;
             }
             // Evaluate the reflected water-side path at the actual crest.
             if(uGPUWaterReady>.5&&surfaceBand>.002){
@@ -6224,6 +6228,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               water+=reflectedLight*F*surfaceBand*.85;
             }
             vec3 col=mix(air,water,wet);
+            // High-density folds retain their narrow luminous core after the body blend.
+            col+=surfaceFocused*smoothstep(1.2,4.2,internalPeak)*wet*.32;
             // Keep the specular contribution separate from the legacy/new
             // volume blend, so neither absorption nor wet coverage is applied twice.
             vec3 reflectedCrest=reflect(ray,interfaceN);
