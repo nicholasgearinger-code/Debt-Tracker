@@ -4776,7 +4776,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float eta=medium/nextMedium;
             vec3 transmitted=refract(d,n,eta);
             float T=fresnelT(d,n,eta);
-            float choice=fract(sampleUV.z*17.371+sampleUV.w*31.719+float(bounce)*.6180339);
+            // Independent stable hash avoids correlated Fresnel branches across the sample lattice.
+            float choice=fract(sin(dot(sampleUV,vec4(127.1,311.7,74.7,193.1))+float(bounce)*19.19)*43758.5453);
             if(dot(transmitted,transmitted)<.001||choice> T){
               d=reflect(d,n);pos=point+d*.003;
             }else{
@@ -4891,9 +4892,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // rather than displaying individual elongated photon splats.
           float broad=max(skirt.r,max(skirt.g,skirt.b));
           float contrast=max(0.,density-broad*.72);
-          float ridge=smoothstep(.008,.075,contrast);
+          float ridge=smoothstep(.025,.13,contrast);
           float support=smoothstep(.025,.13,density);
-          vec3 irradiance=core*(.65+7.0*ridge*ridge)*support+skirt*.17*smoothstep(.035,.14,broad);
+          vec3 irradiance=core*(.30+5.8*ridge*ridge)*support+skirt*.12*smoothstep(.035,.14,broad);
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -5967,15 +5968,18 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Rear-wall illumination is transmitted through the dyed volume,
             // with one bounded receiver bounce and no emissive liquid base.
             vec3 receiverAlbedo=vec3(.70,.82,.91);
-            vec3 backdrop=mix(receiverAlbedo,max(env,vec3(0.)),.58);
-            backdrop=mix(backdrop,greenScene,.35*uSceneReady*(1.-tirBlend));
+            // Broad incident radiance for transmission, separate from sharp
+            // specular paths. A discontinuous exit ray must not darken the body.
+            vec3 backdrop=mix(receiverAlbedo,vec3(.19,.34,.52),.48);
+            backdrop=mix(backdrop,clamp(greenScene,backdrop*.75,backdrop*1.45),.12*uSceneReady*(1.-tirBlend));
             // 18.5: preserve the low-radiance interior of the studio and
             // integrate one additional water-side reflected path. The free
             // surface can act as a mirror above the critical angle.
             float deepCore=smoothstep(.28,1.55,lightPath);
             // Smooth transmission baseline: prevent discontinuous exit paths from painting dark stripes.
             vec3 transmittedBackdrop=mix(backdrop,max(min(backdrop,env),backdrop*.68),deepCore*.25);
-            vec3 water=transmittedBackdrop*beamTrans*(1.-rearF)+inScatter;
+            float bodyF=min(rearF,.32);
+            vec3 water=transmittedBackdrop*beamTrans*(1.-bodyF)+inScatter;
             if(validPath && wetEntry){
               vec3 internalRay=reflect(cavityRay,exitN);
               float wallDistance=cpSectionHit(rearPoint+internalRay*.003,internalRay,innerAxes,radial,true);
@@ -6132,7 +6136,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 newWater=traced*exp(-extinction*thickness*.16)+inScatter+surfaceFocused*wet;
               // Preserve smooth transmitted body radiance; use bounded ray transport for detail.
               vec3 opticalDetail=clamp(newWater-water,-water*.22,vec3(2.));
-              water+=opticalDetail*.30*confidence;
+              water+=opticalDetail*.16*confidence;
             }
             if(uPhotonReady>.5){
               vec2 uv=vec2(.5+p.x/(2.*uPhotonExtent),.5-p.y/(2.*uPhotonExtent));
@@ -6209,7 +6213,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float linkedGlint=cpLensGlint(angle,start,span,radius,halfW,clock);
             float glintEnergy=foldLight*.12*cpOceanStudioLight(reflected);
             glintEnergy+=cpOceanStudioLight(reflected)*fresnel*(shellEdge*.65+shellInner*.45);
-            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*2.0+meniscus*crestSpark*1.75;
+            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*2.0+meniscus*(.45+.55*crestSpark)*1.75;
             // Resolve a second, water-side curved reflection from a rolling
             // submerged interface normal. This is a studio-light approximation,
             // deliberately independent of noisy discrete photon deposits.
@@ -6222,7 +6226,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float rollLight=cpOceanStudioLight(rollR);
             float rollMask=exp(-pow((u-rollCenter)*3.1,2.))*wet*smoothstep(.18,.65,thickness);
             vec3 rollRadiance=cpVisibleReflection(rollR)+vec3(.64,.90,1.)*rollLight;
-            col+=rollRadiance*rollMask*(.14+.86*rollF)*exp(-extinction*.20)*.68;
+            // Disable synthetic submerged roll until a physical interface is available.
             float peakEnergy=max(0.,glintEnergy+crestEnergy);
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
             float broadBevel=exp(-pow(abs((sdf+glassWidth)/max(1.4,halfW*.065)),2.));
