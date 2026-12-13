@@ -3700,7 +3700,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(!chart._cpWaterDeadline||now+2>=chart._cpWaterDeadline){
           const due=chart._cpWaterDeadline??now;
           chart._cpWaterDeadline=due+period;
-          if(chart._cpWaterDeadline<=now)chart._cpWaterDeadline=now+period;
+          // Preserve refresh phase after a missed deadline rather than adding another full period.
+          if(chart._cpWaterDeadline<=now)chart._cpWaterDeadline+=Math.ceil((now-chart._cpWaterDeadline+0.01)/period)*period;
           chart._cpWaterLastDraw=now;chart._cpWaterClock=now;
           chart._cpWaterImpulses=(chart._cpWaterImpulses||[]).filter(w=>now-w.time<1900);
           if(!chart._cpFocusFrame&&!chart._cpWaterGlintFrame&&!(chart._cpWaterFill<1)){
@@ -5230,10 +5231,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.uniform4f(c.r.bounds,-x,-y,chart.width-x,chart.height-y);gl.uniform1f(c.r.extent,extent);gl.uniform2f(c.r.receiverRing,radius+h,h);gl.uniform2f(c.r.arcRange,start,span);gl.uniform1f(c.r.timePhase,motion?time:0);
         gl.uniform1f(c.r.receiverMode,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
         if(gl.getError()!==gl.NO_ERROR)throw Error('Caustic shadow draw failed');
-        ctx.save();ctx.globalCompositeOperation='source-over';ctx.drawImage(canvas,0,canvas.height-size,size,size,x-extent,y-extent,extent*2,extent*2);ctx.restore();
+        ctx.save();ctx.globalCompositeOperation='source-over';ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);ctx.restore();
         gl.clear(gl.COLOR_BUFFER_BIT);gl.uniform1f(c.r.receiverMode,1);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(c.resolvePos);
         if(gl.getError()!==gl.NO_ERROR)throw Error('Caustic light draw failed');
-        ctx.save();ctx.globalCompositeOperation='screen';ctx.drawImage(canvas,0,canvas.height-size,size,size,x-extent,y-extent,extent*2,extent*2);ctx.restore();
+        ctx.save();ctx.globalCompositeOperation='screen';ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);ctx.restore();
         // Separate submerged irradiance atlas, cached for the following camera pass.
         let atlas=arc._cpPhotonAtlas;
         if(!atlas||atlas.owner!==c){atlas=arc._cpPhotonAtlas={owner:c,tex:gl.createTexture(),n:0};}
@@ -6756,12 +6757,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         // Shared GPU tile, capped at 1.5x CSS pixels to protect mobile fill rate.
         const quality=chart._cpOpticalQuality??1;
         const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[.28,.48,.85,1][quality];
-        const extent=Math.ceil(ro*scale+t*(projection ? 1.15 : (gpu.hdr ? .27 : 0))+3);
-        // Reuse a bucketed backing store on mobile; retain native tile resolution.
-        const size=Math.ceil(extent*2*dpr);
+        const extent=Math.ceil(ro*scale+t*(projection ? 1.15 : (gpu.hdr ? .27 : 0))+3),size=Math.ceil(extent*2*dpr);
         if(size>1024)return false;
-        if(quality===0){const backing=Math.max(canvas.width===canvas.height?canvas.width:0,Math.ceil(size/64)*64);if(canvas.width!==backing||canvas.height!==backing){canvas.width=backing;canvas.height=backing;}}
-        else if(canvas.width!==size||canvas.height!==size){canvas.width=size;canvas.height=size;}
+        if(canvas.width!==size||canvas.height!==size){canvas.width=size;canvas.height=size;}
         const pixelScale=size/(extent*2);
         const color=(chart.canvas.id==='debtChart'?CP_OCEAN_DEBT_COLORS:CP_OCEAN_BUDGET_COLORS);
         const rgb=color[index%color.length].slice(1).match(/../g).map(v=>parseInt(v,16)/255);
@@ -6903,18 +6901,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
         }else{
           gl.uniform1f(gpu.meshMode,0);gl.uniform1f(gpu.materialMode,0);
-          if(quality===0&&!projection){
-            const angles=[startAngle,endAngle];
-            for(let k=Math.ceil(startAngle/(Math.PI/2));k<=Math.floor(endAngle/(Math.PI/2));k++)angles.push(k*Math.PI/2);
-            const xs=[],ys=[];for(const a of angles)for(const rad of [ri*scale,ro*scale]){xs.push(Math.cos(a)*rad);ys.push(Math.sin(a)*rad);}
-            const pad=t*.3+4,loX=Math.max(0,Math.floor(size/2+(Math.min(...xs)-pad)*pixelScale)),hiX=Math.min(size,Math.ceil(size/2+(Math.max(...xs)+pad)*pixelScale));
-            const loY=Math.max(0,Math.floor(size/2-(Math.max(...ys)+pad)*pixelScale)),hiY=Math.min(size,Math.ceil(size/2-(Math.min(...ys)-pad)*pixelScale));
-            gl.enable(gl.SCISSOR_TEST);gl.scissor(loX,loY,Math.max(0,hiX-loX),Math.max(0,hiY-loY));
-            try{gl.drawArrays(gl.TRIANGLE_STRIP,0,4);}finally{gl.disable(gl.SCISSOR_TEST);}
-          }else gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+          gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
         }
         if(useHDR)cpOceanHDRFinish(gpu,size,arc,gravityKey+':'+rgb.join(',')+':'+scale,chart._cpOpticalFrameId||0,now,motion);
-        ctx.drawImage(canvas,0,canvas.height-size,size,size,x-extent,y-extent,extent*2,extent*2);
+        ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);
         return true;
       }catch(e){try{gpu.gl.bindFramebuffer(gpu.gl.FRAMEBUFFER,null);}catch(_){}cpOcean3DDisabled=true;cpOcean3DGPU=null;return false;}
     }
