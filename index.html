@@ -3678,7 +3678,18 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(!chart._cpWaterLastDraw||now-chart._cpWaterLastDraw>=32){
           chart._cpWaterLastDraw=now;chart._cpWaterClock=now;
           chart._cpWaterImpulses=(chart._cpWaterImpulses||[]).filter(w=>now-w.time<1900);
-          if(!chart._cpFocusFrame&&!chart._cpWaterGlintFrame&&!(chart._cpWaterFill<1))chart.draw();
+          if(!chart._cpFocusFrame&&!chart._cpWaterGlintFrame&&!(chart._cpWaterFill<1)){
+            const began=performance.now();chart.draw();
+            const elapsed=performance.now()-began;
+            chart._cpDrawMs=(chart._cpDrawMs??elapsed)*.85+elapsed*.15;
+            chart._cpDrawCount=(chart._cpDrawCount||0)+1;
+            if(chart._cpDrawCount%12===0){const q=chart._cpOpticalQuality??1;
+              if(chart._cpDrawMs>28)chart._cpOpticalQuality=Math.max(0,q-1);
+              else if(chart._cpDrawMs<12)chart._cpOpticalQuality=Math.min(3,q+1);
+            }
+            chart.canvas.dataset.opticalQuality=String(chart._cpOpticalQuality);
+            chart.canvas.dataset.drawMs=chart._cpDrawMs.toFixed(1);
+          }
         }
         chart._cpWaterDynamicFrame=requestAnimationFrame(frame);
       }
@@ -5136,7 +5147,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(c.external){
           const L=c.externalLoc;
           // Area-based photon budget: retain full sampling for large chambers.
-          const side=Math.max(24,Math.min(64,Math.ceil(64*Math.sqrt(Math.min(1,span/3.2)))));
+          const cap=[24,32,48,64][chart._cpOpticalQuality??1];
+          const side=Math.max(12,Math.min(cap,Math.ceil(cap*Math.sqrt(Math.min(1,span/3.2)))));
           const count=side*side;
           c.sampleBuffers ||= new Map();
           if(!c.sampleBuffers.has(side)){
@@ -5405,7 +5417,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           uniform vec4 uReceiverBounds;
           uniform vec4 uSceneArcs[12]; // radius, half width, start, span in chart units
           uniform vec3 uSceneDyes[12];
-          uniform float uSceneArcCount,uSceneArcIndex,uPathPhase;
+          uniform float uSceneArcCount,uSceneArcIndex,uPathPhase,uOpticalQuality;
           uniform sampler2D uSceneReceiver;
           uniform sampler2D uPhotonAtlas;
           uniform float uPhotonReady,uPhotonExtent,uPhotonTexel;
@@ -5789,7 +5801,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             if(origin.z>.80&&dir.z>=0.||origin.z<-.80&&dir.z<=0.)return fallback;
             float t=.018;vec4 g;vec3 dye;
             for(int j=0;j<24;j++){
-              if(t>=limit)break;
+              if(t>=limit||(uOpticalQuality<1.5&&j>=10))break;
               vec3 point=origin+dir*t;
               float dist=cpSceneNearest(point,g,dye);
               if(dist<.012){
@@ -5830,11 +5842,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             for(int j=0;j<3;j++){
               float k=float(j);
               float phi=6.2831853*fract(cpPathRandom(seed,k+13.)+k*.381966);
-              float r=sqrt((k+.5)/3.);
+              float diffuseCount=uOpticalQuality<2.?1.:3.;
+              if(k>=diffuseCount)break;
+              float r=sqrt((k+.5)/diffuseCount);
               vec3 bounceDir=vec3(r*cos(phi),r*sin(phi),sqrt(max(0.,1.-r*r)));
               vec3 sky=environment(bounceDir)+cpVisibleReflection(bounceDir);
               vec3 bounced=cpSceneBounce(point+vec3(0.,0.,.018),bounceDir,halfW,sky);
-              indirect+=clamp(bounced,vec3(0.),vec3(4.))/3.;
+              indirect+=clamp(bounced,vec3(0.),vec3(4.))/diffuseCount;
             }
             // Lambertian BRDF and cosine sampling cancel the PDF.
             // The receiver capture is display-referred, so this remains
@@ -5857,12 +5871,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec2 innerAxes,vec2 outerAxes,vec2 radial,vec3 extinction,vec2 receiver,float halfW,
               vec3 fallback){
             vec3 result=vec3(0.);
+            float sampleCount=uOpticalQuality<1.5?1.:uOpticalQuality<2.5?2.:3.;
             for(int sampleIndex=0;sampleIndex<3;sampleIndex++){
+              if(float(sampleIndex)>=sampleCount)break;
               vec3 pos=p,dir=d,weight=vec3(1.);
               float medium=cpTraceSigned(pos,anchor,offset,clock,flow)>0.?1.333:1.;
               // Shared stratified sequence across neighboring pixels avoids pixelwise salt-and-pepper noise.
               vec2 seed=vec2(17.31,43.19)*float(sampleIndex)+vec2(3.17,9.41);
               for(int bounce=0;bounce<7;bounce++){
+                if(uOpticalQuality<1.5&&bounce>=4)break;
                 bool glass=medium>1.4;
                 bool wet=medium>1.2&&!glass;
                 float wall=cpSectionHit(pos+dir*.003,dir,glass?outerAxes:innerAxes,radial,true)+.003;
@@ -5901,7 +5918,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 float eta=medium/nextIndex;
                 float F=cpDielectric(-dot(dir,n),eta);
                 vec3 transmitted=refract(dir,n,eta);
-                float xi=fract((float(sampleIndex)+.5)/3.+cpPathRandom(vec2(3.17,9.41),float(bounce))+uPathPhase);
+                float xi=fract((float(sampleIndex)+.5)/sampleCount+cpPathRandom(vec2(3.17,9.41),float(bounce))+uPathPhase);
                 bool reflectEvent=dot(transmitted,transmitted)<.0001||xi<F;
                 if(reflectEvent){
                   dir=reflect(dir,n);
@@ -5925,7 +5942,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 if(max(weight.r,max(weight.g,weight.b))<.006)break;
               }
             }
-            return result/3.;
+            return result/sampleCount;
           }
           void main(){
             vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y)-uSize*.5;
@@ -6668,7 +6685,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.deleteShader(vs);gl.deleteShader(fs);
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
         const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uSceneArcs[0]','uSceneDyes[0]','uSceneArcCount','uSceneArcIndex','uPathPhase','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady','uPhotonAtlas','uPhotonReady','uPhotonExtent','uPhotonTexel'])loc[name]=gl.getUniformLocation(program,name);
+        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uSceneArcs[0]','uSceneDyes[0]','uSceneArcCount','uSceneArcIndex','uPathPhase','uOpticalQuality','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady','uPhotonAtlas','uPhotonReady','uPhotonExtent','uPhotonTexel'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         const meshPosition=gl.getAttribLocation(program,'aMeshPosition'),meshScale=gl.getUniformLocation(program,'uMeshScale'),meshMode=gl.getUniformLocation(program,'uMeshMode');
         const meshBuffer=gl.createBuffer(),meshIndices=gl.createBuffer(),meshNormals=gl.createBuffer();
@@ -6691,7 +6708,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const bulge=chart._cpWaterBulge?.[index]||0;
         const scale=1+Math.min(5,t*.20)*bulge/Math.max(ro,1);
         // Shared GPU tile, capped at 1.5x CSS pixels to protect mobile fill rate.
-        const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1);
+        const quality=chart._cpOpticalQuality??1;
+        const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[.52,.70,.85,1][quality];
         const extent=Math.ceil(ro*scale+t*(projection ? 1.15 : (gpu.hdr ? .27 : 0))+3),size=Math.ceil(extent*2*dpr);
         if(size>1024)return false;
         if(canvas.width!==size||canvas.height!==size){canvas.width=size;canvas.height=size;}
@@ -6761,6 +6779,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         });
         gl.uniform4fv(loc['uSceneArcs[0]'],sceneGeometry);gl.uniform3fv(loc['uSceneDyes[0]'],sceneDyes);
         gl.uniform1f(loc.uSceneArcCount,sceneArcs.length);gl.uniform1f(loc.uSceneArcIndex,index);
+        gl.uniform1f(loc.uOpticalQuality,quality);
         gl.uniform1f(loc.uPathPhase,useHDR?((chart._cpOpticalFrameId||0)*.61803398875)%1:0);
         gl.uniform1f(loc.uMotion,motion?1:0);
         gl.uniform2f(loc.uFluid,corrected,waveScale);
@@ -6864,6 +6883,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       beforeDatasetsDraw(chart){
         if(!['debtChart','budgetChart'].includes(chart.canvas?.id))return;
         chart._cpOpticalFrameTime=performance.now();
+        if(chart._cpOpticalQuality==null)chart._cpOpticalQuality=matchMedia('(pointer:coarse)').matches?1:2;
         chart._cpOpticalFrameId=(chart._cpOpticalFrameId||0)+1;
         const arcs=chart.getDatasetMeta(0).data,arc=arcs.find(a=>a.outerRadius>0);
         if(!arc)return;
