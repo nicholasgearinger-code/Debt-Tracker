@@ -5131,13 +5131,20 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 ambient=mix(vec3(.055,.12,.25),vec3(.68,.86,1.),smoothstep(-.60,.72,-d.y));
             ambient*=1.-flag*.76;
             ambient*=.82;
-            return ambient+vec3(1.,.98,.93)*key*3.45+vec3(.61,.91,1.)*rim*4.35+vec3(.75,.94,1.)*floor*.76;
+            // Narrow, high-radiance strip sources supply distinct curved
+            // reflections rather than lifting the entire water volume.
+            float strip=cpStudioPanel(d,normalize(vec3(-.16,.73,.66)),vec3(0.,1.,0.),vec2(.40,.035));
+            float side=cpStudioPanel(d,normalize(vec3(-.83,.10,.55)),vec3(0.,1.,0.),vec2(.045,.36));
+            return ambient+vec3(1.,.98,.93)*key*3.45+vec3(.61,.91,1.)*rim*4.35+vec3(.75,.94,1.)*floor*.76
+              +vec3(.80,.96,1.)*strip*5.6+vec3(1.,.96,.86)*side*3.6;
           }
           float cpOceanStudioLight(vec3 direction){
             vec3 d=normalize(direction+vec3(.000001));
             float key=cpStudioPanel(d,normalize(vec3(-.38,-.63,.69)),vec3(0.,1.,0.),vec2(.48,.095));
             float rim=cpStudioPanel(d,normalize(vec3(.68,.32,.66)),vec3(0.,1.,0.),vec2(.055,.54));
-            return key*3.45+rim*4.35;
+            float strip=cpStudioPanel(d,normalize(vec3(-.16,.73,.66)),vec3(0.,1.,0.),vec2(.40,.035));
+            float side=cpStudioPanel(d,normalize(vec3(-.83,.10,.55)),vec3(0.,1.,0.),vec2(.045,.36));
+            return key*3.45+rim*4.35+strip*5.6+side*3.6;
           }
           // Shared lens focus positions: both the glass and receiver use these
           // same angular sources, so their highlights move together.
@@ -5328,6 +5335,28 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             return -1.;
           }
+          // 19.6b: trace reflected rays to a finite studio emitter through
+          // the chamber wall. Unlike a screen-space shine, this follows the
+          // changing dielectric normal and the refracted optical direction.
+          vec3 cpReflectedStudio(vec3 point,vec3 direction,bool wet,vec2 innerAxes,
+              vec2 outerAxes,vec2 radial,vec3 extinction){
+            float t=cpSectionHit(point+direction*.004,direction,innerAxes,radial,true)+.004;
+            if(t<=.004)return environment(direction)*.15;
+            vec3 hit=point+direction*t;
+            vec3 n=cpSectionNormal(hit,innerAxes,radial);
+            if(dot(n,direction)>0.)n=-n;
+            float index=wet?1.333:1.;
+            vec3 g=refract(direction,n,index/1.46);
+            if(dot(g,g)<.001)return vec3(0.);
+            float shell=cpSectionHit(hit+g*.004,g,outerAxes,radial,true)+.004;
+            if(shell<=.004)return vec3(0.);
+            vec3 exitN=cpSectionNormal(hit+g*shell,outerAxes,radial);
+            if(dot(exitN,g)>0.)exitN=-exitN;
+            vec3 outside=refract(g,exitN,1.46);
+            if(dot(outside,outside)<.001)return vec3(0.);
+            float T=(1.-cpDielectric(-dot(direction,n),index/1.46))*(1.-cpDielectric(-dot(g,exitN),1.46));
+            return environment(outside)*T*(wet?exp(-extinction*t):vec3(1.));
+          }
           vec3 cpTraceLiquid(vec3 p,vec3 d,vec3 anchor,float offset,float clock,vec2 flow,
               vec2 innerAxes,vec2 outerAxes,vec2 radial,vec3 extinction,vec2 receiver,float halfW,
               vec3 fallback){
@@ -5349,7 +5378,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 reflected=reflect(d,n),transmitted=refract(d,n,eta);
               if(dot(transmitted,transmitted)<.001){p=point+reflected*.004;d=reflected;continue;}
               if(surface){
-                result+=weight*F*environment(reflected)*.65;
+                result+=weight*F*cpReflectedStudio(point,reflected,wet,innerAxes,outerAxes,radial,extinction);
                 weight*=1.-F;
                 wet=!wet;p=point+transmitted*.004;d=transmitted;
               }else{
@@ -5367,7 +5396,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 p=point+reflected*.004;d=reflected;
               }
             }
-            return result+weight*fallback*.65;
+            return result+weight*mix(fallback,environment(d),.65)*.65;
           }
           void main(){
             vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y)-uSize*.5;
@@ -5889,6 +5918,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 integrated+=photons*gate*exp(-extinction*thickness*f)/3.;
               }
               water+=integrated*1.35*wet;
+            }
+            // Evaluate the reflected water-side path at the actual crest.
+            if(uGPUWaterReady>.5&&surfaceBand>.002){
+              vec3 crestPoint=surfaceAnchor;
+              vec3 crestN=cpTraceNormal(crestPoint,localX-frontPoint.x,clock,circulation);
+              if(dot(ray,crestN)>0.)crestN=-crestN;
+              vec3 rr=reflect(ray,crestN);
+              float F=cpDielectric(-dot(ray,crestN),1.333);
+              vec3 reflectedLight=cpReflectedStudio(crestPoint,rr,true,innerAxes,outerAxes,radial,extinction);
+              water+=reflectedLight*F*surfaceBand*.85;
             }
             vec3 col=mix(air,water,wet);
             // Dielectric reflectance with a narrow polished softbox reflection.
