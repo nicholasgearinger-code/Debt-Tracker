@@ -4798,6 +4798,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform vec2 receiverRing;
         uniform vec2 arcRange;
         uniform float timePhase;
+        uniform float receiverMode;
         ${CP_OCEAN_DISPLAY_GLSL}
         ${CP_OCEAN_VOLUME_GLSL}
         void main(){
@@ -4807,24 +4808,32 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float weightSum=0.;
           for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){
             vec2 offset=vec2(float(i),float(j));
-            float weight=exp(-dot(offset,offset)*.62);
-            core+=texture2D(rays,uv+offset*texel*.85).rgb*weight;
+            float weight=exp(-dot(offset,offset)*.85);
+            core+=texture2D(rays,uv+offset*texel*.70).rgb*weight;
             weightSum+=weight;
           }
           core/=weightSum;
           // Reject weak isolated deposits; retain coherent high-density light.
           float density=max(core.r,max(core.g,core.b));
           // Suppress diffuse photon haze; concentrate the reconstructed receiver light.
-          float support=smoothstep(.025,.13,density);
-          vec3 irradiance=core*2.6*support+core*.15*support;
+          // 19.7.2: reconstruct a bright focused core and a wider, weaker skirt.
+          vec3 skirt=vec3(0.);
+          for(int j=0;j<4;j++){
+            float a=float(j)*1.5707963;
+            skirt+=texture2D(rays,uv+vec2(cos(a),sin(a))*texel*3.).rgb*.25;
+          }
+          float support=smoothstep(.012,.085,density);
+          vec3 irradiance=core*7.0*support+skirt*.65*smoothstep(.015,.09,max(skirt.r,max(skirt.g,skirt.b)));
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
           float outward=length(p)-receiverRing.x;
-          float mask=1.; // physical receiver hits; glass subsequently occludes covered light
+          // Preserve receiver illumination but protect the central debt label.
+          float mask=smoothstep(receiverRing.x-h*2.25,receiverRing.x-h*1.40,length(p));
           float fade=smoothstep(0.,max(h*.48,8.),edge)*smoothstep(0.,.09,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
           float peak=max(irradiance.r,max(irradiance.g,irradiance.b));
-          vec3 light=cpDisplay(irradiance/max(1.-exp(-peak),.0001));
+          vec3 chroma=irradiance/max(peak,.0001);
+          vec3 light=mix(cpDisplay(chroma),vec3(1.),smoothstep(.35,1.8,peak)*.82);
           // Estimate translucent contact occlusion using the projected
           // chamber footprint and the two studio emitters' directions.
           // This is a local receiver approximation, not opaque AO.
@@ -4862,10 +4871,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           shadowAlpha+=contactOpacity;
           vec3 shadowColor=shadowRGB/max(shadowAlpha,.0001);
           shadowAlpha=min(shadowAlpha,.24)*fade;
-          float causticAlpha=(1.-exp(-peak))*fade*mask;
-          float alpha=causticAlpha+shadowAlpha*(1.-causticAlpha);
-          vec3 composite=(light*causticAlpha+shadowColor*shadowAlpha*(1.-causticAlpha))/max(alpha,.0001);
-          gl_FragColor=vec4(composite,alpha);
+          float causticAlpha=(1.-exp(-peak*1.8))*fade*mask;
+          // Composite contact shadows and projected light separately. Normal
+          // alpha blending tinted photons onto the pale card made them darker.
+          if(receiverMode<.5)gl_FragColor=vec4(shadowColor,shadowAlpha);
+          else gl_FragColor=vec4(light,causticAlpha);
         }`;
       function link(v,f){
         const vs=shader(gl.VERTEX_SHADER,v),fs=shader(gl.FRAGMENT_SHADER,f),p=gl.createProgram();
@@ -4878,7 +4888,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         let external=null;try{external=link(externalVS,fsSrc);}catch(e){console.warn('ClearPath external photon fallback',e);}
         const locations=(p,names)=>Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(p,n)]));
         const samples=gl.createBuffer(),tex=gl.createTexture(),fb=gl.createFramebuffer();
-        return {trace,resolve,external,externalPos:external?gl.getAttribLocation(external,'sampleUV'):-1,externalLoc:external?locations(external,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady']):null,samples,tex,fb,insideTex:gl.createTexture(),insideFB:gl.createFramebuffer(),insideN:0,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','photonLayer','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase'])};
+        return {trace,resolve,external,externalPos:external?gl.getAttribLocation(external,'sampleUV'):-1,externalLoc:external?locations(external,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady']):null,samples,tex,fb,insideTex:gl.createTexture(),insideFB:gl.createFramebuffer(),insideN:0,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','photonLayer','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase','receiverMode'])};
       }catch(e){return null;}
     }
     function cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,start,span,time,motion,level,profile){
@@ -4925,13 +4935,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             const data=new Float32Array(4096*4);
             for(let j=0;j<4096;j++){
               const row=j>>6,col=j&63;
-              data.set([(row+.5)/64,(col+.5)/64,((col+row*17)%64+.5)/64,((row+col*29)%64+.5)/64],j*4);
+              const hash=v=>{const z=Math.sin(v*127.1+311.7)*43758.5453;return z-Math.floor(z);};
+              data.set([(row+.15+.70*hash(j+1))/64,(col+.15+.70*hash(j+4097))/64,((col+row*17)%64+.15+.70*hash(j+8193))/64,((row+col*29)%64+.15+.70*hash(j+12289))/64],j*4);
             }
             c.externalSamples=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,c.externalSamples);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
           }
           gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(c.external);gl.bindBuffer(gl.ARRAY_BUFFER,c.externalSamples);
           gl.enableVertexAttribArray(c.externalPos);gl.vertexAttribPointer(c.externalPos,4,gl.FLOAT,false,0,0);
-          gl.uniform4f(L.shape,radius,h,start,span);gl.uniform2f(L.tile,extent,5.0);gl.uniform2f(L.clock,time,motion?1:0);
+          gl.uniform4f(L.shape,radius,h,start,span);gl.uniform2f(L.tile,extent,6.0);gl.uniform2f(L.clock,time,motion?1:0);
           gl.uniform1f(L.level,level*scale);gl.uniform3f(L.dye,...rgb);gl.uniform4fv(L['surfaceProfile[0]'],profile);
           gl.uniform1i(L.uGPUWater,4);gl.uniform1f(L.uGPUWaterReady,gpu.currentWater?1:0);
           gl.uniform1f(L.sampleWeight,Math.min(1.6,Math.max(.35,radius*span*32/4096)));
@@ -4959,9 +4970,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.useProgram(c.resolve);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(c.resolvePos);gl.vertexAttribPointer(c.resolvePos,2,gl.FLOAT,false,0,0);
         gl.bindTexture(gl.TEXTURE_2D,c.tex);gl.uniform1i(c.r.rays,0);gl.uniform2f(c.r.texel,1/n,1/n);gl.uniform3f(c.r.color,...rgb);
         gl.uniform4f(c.r.bounds,-x,-y,chart.width-x,chart.height-y);gl.uniform1f(c.r.extent,extent);gl.uniform2f(c.r.receiverRing,radius+h,h);gl.uniform2f(c.r.arcRange,start,span);gl.uniform1f(c.r.timePhase,motion?time:0);
-        gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(c.resolvePos);
-        if(gl.getError()!==gl.NO_ERROR)throw Error('Caustic draw failed');
-        ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);
+        gl.uniform1f(c.r.receiverMode,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+        if(gl.getError()!==gl.NO_ERROR)throw Error('Caustic shadow draw failed');
+        ctx.save();ctx.globalCompositeOperation='source-over';ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);ctx.restore();
+        gl.clear(gl.COLOR_BUFFER_BIT);gl.uniform1f(c.r.receiverMode,1);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(c.resolvePos);
+        if(gl.getError()!==gl.NO_ERROR)throw Error('Caustic light draw failed');
+        ctx.save();ctx.globalCompositeOperation='screen';ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);ctx.restore();
         // Separate submerged irradiance atlas, cached for the following camera pass.
         let atlas=arc._cpPhotonAtlas;
         if(!atlas||atlas.owner!==c){atlas=arc._cpPhotonAtlas={owner:c,tex:gl.createTexture(),n:0};}
