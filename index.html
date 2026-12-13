@@ -4475,8 +4475,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         float a=2.35*x-1.75*t+.85*z;
         float b=3.8*x+1.12*t-1.25*z+.45*sin(a);
         float c=1.65*x+2.9*z-1.45*t;
-        return motion*(.105*sin(a)+.047*sin(2.*a+.65)+.024*sin(b)
-          +.075*sin(c)+.035*sin(2.*c+.8)+.028*sin(a-c));
+        // 20.2: second-order bound harmonics sharpen upward crests
+        // (negative screen y) and broaden troughs, with zero mean per mode.
+        // Phase modulation represents horizontal orbital compression without
+        // allowing the height field to overturn.
+        float A=a+.18*cos(a)+.075*cos(c);
+        float C=c+.16*cos(c)+.065*cos(a);
+        float wa=.128*sin(A)+.035*cos(2.*A);
+        float wc=.092*sin(C)+.026*cos(2.*C);
+        float coupled=.024*sin(b)+.026*sin(A-C)+.018*cos(A+C);
+        return motion*(wa+wc+coupled);
       }
     `;
     function cpOceanRayCaustics(gl,shader){
@@ -4764,8 +4772,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }else{
               n=sectionNormal(pos+d*event,innerAxes,radial);
               float lo=0.,prev=signedSurface(center+pos);
-              for(int j=1;j<=5;j++){
-                float hi=wall*float(j)/5.;
+              for(int j=1;j<=8;j++){
+                float hi=wall*float(j)/8.;
                 float signNow=signedSurface(center+pos+d*hi);
                 if(prev*signNow<0.){
                   for(int k=0;k<5;k++){
@@ -5550,8 +5558,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
           float cpTraceSurface(vec3 p,vec3 d,float limit,vec3 anchor,float offset,float clock,vec2 flow){
             float l=.004,prev=cpTraceSigned(p+d*l,anchor,offset,clock,flow);
-            for(int j=1;j<=5;j++){
-              float h=mix(.004,limit,float(j)/5.);
+            for(int j=1;j<=8;j++){
+              float h=mix(.004,limit,float(j)/8.);
               float v=cpTraceSigned(p+d*h,anchor,offset,clock,flow);
               if(v*prev<0.){
                 for(int k=0;k<5;k++){
@@ -5829,6 +5837,33 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float extraRise=max(0.,faceRise-wallBase);
             float frontPlane=plane+extraRise-(cpSurfaceDepth(chord,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,chord,clock,circulation)+cpWaveGeometry(localX,chord,clock,uMotion)-cpWaveGeometry(localX,0.,clock,uMotion));
             float backPlane=plane+extraRise-(cpSurfaceDepth(-chord,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,-chord,clock,circulation)+cpWaveGeometry(localX,-chord,clock,uMotion)-cpWaveGeometry(localX,0.,clock,uMotion));
+            // Non-monotone surfaces may enter and leave the viewing column
+            // more than once. Integrate submerged intervals rather than assume
+            // the entire water volume lies behind one intersection.
+            float wetLength=0.,firstSurface=-chord,frontSurface=-chord;
+            float crossings=0.;
+            float previousD=-chord;
+            float previousSign=backPlane;
+            for(int seg=1;seg<=8;seg++){
+              float nextD=mix(-chord,chord,float(seg)/8.);
+              float r=max(0.,.1645448*exp(-max(0.,wettingLimit-abs(nextD))/.19)-wallBase);
+              float nextSign=plane+r-cpSurfaceDepth(nextD,tilt,bend,depthPhase,depthAmp)-cpCapillary(localX,nextD,clock,circulation)-cpWaveGeometry(localX,nextD,clock,uMotion)+cpWaveGeometry(localX,0.,clock,uMotion);
+              if(seg==8)nextSign=frontPlane;
+              if(previousSign*nextSign<0.){
+                float l=previousD,h=nextD;
+                for(int k=0;k<4;k++){
+                  float m=(l+h)*.5;
+                  float mr=max(0.,.1645448*exp(-max(0.,wettingLimit-abs(m))/.19)-wallBase);
+                  float ms=plane+mr-cpSurfaceDepth(m,tilt,bend,depthPhase,depthAmp)-cpCapillary(localX,m,clock,circulation)-cpWaveGeometry(localX,m,clock,uMotion)+cpWaveGeometry(localX,0.,clock,uMotion);
+                  if(ms*previousSign>0.)l=m;else h=m;
+                }
+                float root=(l+h)*.5;
+                wetLength+=previousSign>0.?root-previousD:nextD-root;
+                if(crossings<.5)firstSurface=root;
+                frontSurface=root;crossings+=1.;
+              }else if(previousSign>=0.&&nextSign>=0.)wetLength+=nextD-previousD;
+              previousD=nextD;previousSign=nextSign;
+            }
             float loD=-chord,hiD=chord;
             for(int iter=0;iter<5;iter++){
               float midD=(loD+hiD)*.5;
@@ -5841,9 +5876,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float cut=mix(loD,hiD,clamp((plane-hLo)/max(hHi-hLo,.00001),0.,1.));
             if(frontPlane>=0.)cut=chord;
             if(backPlane<=0.)cut=-chord;
-            float thickness=max(0.,chord+cut);
+            // Keep cut as the frontmost visible interface, but absorption
+            // follows total submerged distance, including disconnected intervals.
+            if(crossings>.5)cut=frontSurface;
+            float thickness=clamp(wetLength,0.,2.*chord);
             float wet=smoothstep(0.,.12,thickness)*cavity;
-            float surfaceBand=smoothstep(-.025,.035,backPlane)*(1.-smoothstep(-.035,.025,frontPlane))*cavity;
+            float surfaceBand=max(smoothstep(-.025,.035,backPlane)*(1.-smoothstep(-.035,.025,frontPlane)),step(.5,crossings)*smoothstep(.015,.10,thickness))*cavity;
             float waveSlope=uMotion*(.24675*cos(phaseA)+.2209*cos(2.*phaseA+.65)+.024*(3.8+1.0575*cos(phaseA))*cos(phaseB))+(cpLiquidHeight(fieldU+.012)-cpLiquidHeight(fieldU-.012))/.024*halfW/max(2.*(radius+halfW),1.);
             float wettingSlope=.1645448/.19*exp(-max(0.,wettingLimit-abs(cut))/.19)*sign(cut)*step(abs(cut),wettingLimit)*step(wallBase,.1645448*exp(-max(0.,wettingLimit-abs(cut))/.19));
             float dz=tilt+2.*bend*cut+1.9*depthAmp*cos(depthPhase+1.9*cut)-wettingSlope;
@@ -5852,7 +5890,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float capNear=cpCapillary(localX,cut-.025,clock,circulation),capFar=cpCapillary(localX,cut+.025,clock,circulation);
             dz+=(capFar-capNear)/.05;
             float dx=waveSlope+slope*.06+2.8*depthAmp*(cos(depthPhase+1.9*cut)-cos(depthPhase))+(capRight-capLeft)/.05;
-            float curvature=2.*bend-3.61*depthAmp*sin(depthPhase+1.9*cut)+clamp((capFar+capNear-2.*cap)/.000625,-1.5,1.5);
+            float centerHeight=cpTraceHeight(localX,cut,clock,circulation);
+            float curvature=clamp((cpTraceHeight(localX,cut+.045,clock,circulation)+cpTraceHeight(localX,cut-.045,clock,circulation)-2.*centerHeight)/.002025,-3.,3.);
             // Derive normals from the same oblique surface used in the ray intersections.
             dx= (cpTraceHeight(localX+.035,cut,clock,circulation)-cpTraceHeight(localX-.035,cut,clock,circulation))/.070+slope*.06;
             dz= (cpTraceHeight(localX,cut+.035,clock,circulation)-cpTraceHeight(localX,cut-.035,clock,circulation))/.070-wettingSlope;
