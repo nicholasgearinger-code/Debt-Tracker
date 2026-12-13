@@ -6984,9 +6984,37 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           const stable=cache.valid&&cache.key===key;
           const busy=quality===0&&chart._cpCameraInterleave&&
             ((chart._cpDrawMs??0)>24||(chart._cpFrameInterval??0)>35);
-          const refresh=!stable||(age>=interval&&(!busy||age>=interval+400));
+          const incremental=quality===0&&stable&&!cpWaterMotion.matches;
+          if(!incremental)cache.pending=null;
+          if(incremental&&(cache.pending||age>=interval)){
+            // Build the next receiver in a separate canvas, one chamber per draw.
+            // Publish atomically so the displayed receiver never loses a chamber.
+            if(!cache.pending){
+              const c=cache.staging||(cache.staging=document.createElement('canvas'));
+              if(c.width!==chart.canvas.width||c.height!==chart.canvas.height){c.width=chart.canvas.width;c.height=chart.canvas.height;}
+              const cc=c.getContext('2d');cc.setTransform(1,0,0,1,0,0);
+              cc.globalAlpha=1;cc.globalCompositeOperation='copy';cc.drawImage(chart.canvas,0,0);
+              cc.globalCompositeOperation='source-over';
+              cache.pending={index:0,key};
+            }
+            const p=cache.pending,cc=cache.staging.getContext('2d');
+            const i=p.index++;
+            if(i<arcs.length){
+              cc.save();
+              try{cc.setTransform(ctx.getTransform());cc.globalAlpha=cpPrismFocusAlpha(chart,i,selected);
+                cpOcean3DArc(chart,arcs[i],i,cc,true);
+              }finally{cc.restore();}
+            }
+            if(p.index>=arcs.length){
+              const old=cache.canvas;cache.canvas=cache.staging;cache.staging=old;
+              cache.pending=null;cache.time=chart._cpOpticalFrameTime;
+              ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='copy';ctx.drawImage(cache.canvas,0,0);ctx.restore();
+              cpOceanCaptureReceiver(chart,gpu);
+            }
+          }
+          const refresh=!stable||(!incremental&&age>=interval&&(!busy||age>=interval+400));
           if(refresh){
-            cache.valid=false;
+            cache.valid=false;cache.pending=null;
             ctx.save();
             try{
               arcs.forEach((segment,i)=>{
