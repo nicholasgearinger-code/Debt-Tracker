@@ -5468,6 +5468,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           precision mediump float;
           #endif
           uniform vec2 uSize;
+          uniform vec2 uTileOrigin,uTileExtent;
           uniform vec4 uShape;
           uniform vec3 uColor;
           uniform float uTime,uFill,uMotion;
@@ -6014,7 +6015,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             return result/sampleCount;
           }
           void main(){
-            vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y)-uSize*.5;
+            vec2 p=vec2(gl_FragCoord.x,uTileExtent.y-gl_FragCoord.y)+uTileOrigin-uSize*.5;
             float radius=uShape.x,halfW=uShape.y,start=uShape.z,span=uShape.w;
             float len=length(p),angle=atan(p.y,p.x),theta=wrap(angle-start);
             bool full=span>TAU-.001;
@@ -6765,7 +6766,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.deleteShader(vs);gl.deleteShader(fs);
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
         const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uSceneArcs[0]','uSceneDyes[0]','uSceneArcCount','uSceneArcIndex','uPathPhase','uOpticalQuality','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady','uPhotonAtlas','uPhotonReady','uPhotonExtent','uPhotonTexel'])loc[name]=gl.getUniformLocation(program,name);
+        const loc={};for(const name of ['uSize','uTileOrigin','uTileExtent','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uSceneArcs[0]','uSceneDyes[0]','uSceneArcCount','uSceneArcIndex','uPathPhase','uOpticalQuality','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady','uPhotonAtlas','uPhotonReady','uPhotonExtent','uPhotonTexel'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         const meshPosition=gl.getAttribLocation(program,'aMeshPosition'),meshScale=gl.getUniformLocation(program,'uMeshScale'),meshMode=gl.getUniformLocation(program,'uMeshMode');
         const meshBuffer=gl.createBuffer(),meshIndices=gl.createBuffer(),meshNormals=gl.createBuffer();
@@ -6793,11 +6794,28 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[projection?.28:materialScale,.48,.85,1][quality];
         const extent=Math.ceil(ro*scale+t*(projection ? 1.15 : (gpu.hdr ? .27 : 0))+3),size=Math.ceil(extent*2*dpr);
         if(size>1024)return false;
+        const pixelScale=size/(extent*2);
+        // Tight chamber tiles: only mobile analytic material uses cropped
+        // coordinates. Receiver projection and HDR retain their original square.
+        let tx=0,ty=0,tw=size,th=size;
+        if(!projection&&quality===0&&span<Math.PI*2-.001){
+          const angles=[startAngle,endAngle];
+          for(let k=Math.ceil(startAngle/(Math.PI/2));k<=Math.floor(endAngle/(Math.PI/2));k++)angles.push(k*Math.PI/2);
+          let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+          for(const a of angles)for(const radius of [ri*scale,ro*scale]){
+            const px=size*.5+Math.cos(a)*radius*pixelScale,py=size*.5+Math.sin(a)*radius*pixelScale;
+            minX=Math.min(minX,px);maxX=Math.max(maxX,px);minY=Math.min(minY,py);maxY=Math.max(maxY,py);
+          }
+          const pad=Math.ceil(t*.12*pixelScale)+4;
+          tx=Math.max(0,Math.floor(minX)-pad);ty=Math.max(0,Math.floor(minY)-pad);
+          tw=Math.max(1,Math.min(size,Math.ceil(maxX)+pad)-tx);th=Math.max(1,Math.min(size,Math.ceil(maxY)+pad)-ty);
+        }
+        const dx=x-extent+tx/pixelScale,dy=y-extent+ty/pixelScale,dw=tw/pixelScale,dh=th/pixelScale;
         // Interleave expensive camera shading when the 30 Hz budget is missed.
         // Each chamber retains its own small tile, never a larger GPU backing store.
         const interleave=!projection&&quality===0&&!cpWaterMotion.matches&&
           (chart._cpCameraInterleave??false)&&!(chart._cpFocusFrame||chart._cpWaterGlintFrame||chart._cpWaterFill<1);
-        const tileKey=[size,extent,x,y,ri,ro,startAngle,endAngle,scale,chart.canvas.id,index].join(':');
+        const tileKey=[size,extent,tx,ty,tw,th,x,y,ri,ro,startAngle,endAngle,scale,chart.canvas.id,index].join(':');
         let tile=arc._cpCameraTile;
         const latestImpulse=(chart._cpWaterImpulses||[]).reduce((v,w)=>w.index===index?Math.max(v,w.time):v,-1);
         const frameId=chart._cpOpticalFrameId||0;
@@ -6806,12 +6824,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const phases=quality===0&&materialScale>=.45?3:2;
         if(interleave&&tile?.owner===gpu&&tile.key===tileKey&&tile.impulse===latestImpulse&&
           frameId-tile.frame>0&&frameId-tile.frame<phases&&((frameId+index)%phases!==0)){
-          ctx.drawImage(tile.canvas,x-extent,y-extent,extent*2,extent*2);
+          ctx.drawImage(tile.canvas,dx,dy,dw,dh);
           chart.canvas.dataset.cameraInterleave=phases+'-phase';
           return true;
         }
-        if(canvas.width!==size||canvas.height!==size){canvas.width=size;canvas.height=size;}
-        const pixelScale=size/(extent*2);
+        if(canvas.width!==tw||canvas.height!==th){if(canvas.width!==tw)canvas.width=tw;if(canvas.height!==th)canvas.height=th;}
         const color=(chart.canvas.id==='debtChart'?CP_OCEAN_DEBT_COLORS:CP_OCEAN_BUDGET_COLORS);
         const rgb=color[index%color.length].slice(1).match(/../g).map(v=>parseInt(v,16)/255);
         const gap=span>=Math.PI*2-.0001?0:Math.min(span*.12,1.6/Math.max(mid,1));
@@ -6852,9 +6869,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const corrected=(Math.sqrt(Math.max(0,baseRadius*baseRadius-half*half*variance))-mid)/Math.max(half,.001)-mean;
         const useHDR=!projection&&quality>=1&&!!gpu.hdr&&cpOceanHDRTargets(gl,gpu.hdr,size);
         gl.bindFramebuffer(gl.FRAMEBUFFER,useHDR?gpu.hdr.targets.scene.fb:null);
-        gl.viewport(0,0,size,size);gl.disable(gl.BLEND);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.viewport(0,0,tw,th);gl.disable(gl.BLEND);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
-        gl.uniform2f(loc.uSize,size,size);
+        gl.uniform2f(loc.uSize,size,size);gl.uniform2f(loc.uTileOrigin,tx,ty);gl.uniform2f(loc.uTileExtent,tw,th);
         gl.uniform4f(loc.uShape,mid*scale*pixelScale,t*.5*scale*pixelScale,startAngle+gap,Math.min(Math.PI*2,span-2*gap));
         gl.uniform3f(loc.uColor,...rgb);
         gl.uniform1f(loc.uTime,simTime);
@@ -6906,7 +6923,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gpu.currentWater=waterTexture;
         const atlas=arc._cpPhotonAtlas;gl.useProgram(program);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,atlas?.tex||gpu.receiverTexture||null);gl.uniform1i(loc.uPhotonAtlas,5);gl.uniform1f(loc.uPhotonReady,!projection&&atlas?.ready&&(atlas.frame===chart._cpOpticalFrameId||(quality<2&&chart._cpReceiverCache?.valid))&&gpu.caustics===atlas.owner?1:0);gl.uniform1f(loc.uPhotonExtent,(atlas?.extent||extent)*pixelScale);gl.uniform1f(loc.uPhotonTexel,1/Math.max(1,atlas?.n||1));gl.activeTexture(gl.TEXTURE0);
         chart.canvas.dataset.liquidEngine=waterTexture?'gpu-ray-transport':(motion?'legacy-fallback':'reduced-motion');
-        gl.bindFramebuffer(gl.FRAMEBUFFER,useHDR?gpu.hdr.targets.scene.fb:null);gl.viewport(0,0,size,size);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,useHDR?gpu.hdr.targets.scene.fb:null);gl.viewport(0,0,tw,th);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,waterTexture||gpu.receiverTexture||null);gl.uniform1i(loc.uGPUWater,4);gl.uniform1f(loc.uGPUWaterReady,waterTexture?1:0);gl.activeTexture(gl.TEXTURE0);
         if(projection&&gpu.caustics){
           const sim=arc._cpNonlinearLiquid;
@@ -6958,13 +6975,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(!projection&&quality===0&&interleave){
           if(!tile||tile.owner!==gpu)tile=arc._cpCameraTile={owner:gpu,canvas:document.createElement('canvas')};
           const c=tile.canvas;
-          if(c.width!==size||c.height!==size){c.width=size;c.height=size;}
+          if(c.width!==tw||c.height!==th){c.width=tw;c.height=th;}
           const tc=c.getContext('2d');tc.globalCompositeOperation='copy';tc.drawImage(canvas,0,0);
           tile.key=tileKey;tile.impulse=latestImpulse;tile.frame=frameId;
-          ctx.drawImage(c,x-extent,y-extent,extent*2,extent*2);
+          ctx.drawImage(c,dx,dy,dw,dh);
         }else{
           if(!projection&&tile)tile.frame=-1;
-          ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);
+          ctx.drawImage(canvas,dx,dy,dw,dh);
         }
         return true;
       }catch(e){try{gpu.gl.bindFramebuffer(gpu.gl.FRAMEBUFFER,null);}catch(_){}cpOcean3DDisabled=true;cpOcean3DGPU=null;return false;}
