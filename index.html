@@ -4050,10 +4050,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           if(active[i])eta[i]=.035*Math.sin(i*1.7);
         }
         // If the coarse lattice misses a short chamber, keep a flat field.
-        sim=arc._cpNonlinearLiquid={key,active,eta,vel,next,last:now,acc:0,clock:0,lastImpulse:-1};
+        sim=arc._cpNonlinearLiquid={key,active,eta,vel,next,flux:new Float32Array(N),transport:new Float32Array(N),last:now,acc:0,clock:0,lastImpulse:-1};
       }
-      const {active,eta,vel,next}=sim;
-      if(!motion){eta.fill(0);vel.fill(0);sim.last=now;sim.acc=0;return eta;}
+      const {active,eta,vel,next,flux,transport}=sim;
+      if(!motion){eta.fill(0);vel.fill(0);flux.fill(0);transport.fill(0);sim.last=now;sim.acc=0;return eta;}
       const dt=1/120;
       sim.acc=Math.min(.05,sim.acc+Math.max(0,Math.min(.05,(now-sim.last)*.001)));sim.last=now;
       for(const w of impulses){
@@ -4095,6 +4095,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           let j=i,sum=0,vs=0;while(j<N&&active[j]){sum+=next[j];vs+=vel[j];j++;}
           const mean=sum/(j-i),vm=vs/(j-i);
           for(let k=i;k<j;k++){eta[k]=Math.max(-.22,Math.min(.22,next[k]-mean));vel[k]-=vm;}
+          // Recover horizontal transport from the continuity equation:
+          // divergence of depth-integrated flux balances surface velocity.
+          // Both ends of each connected pool have zero normal flux.
+          let q=0;
+          for(let k=i;k<j;k++){
+            const left=q;q-=vel[k]*dx;
+            const target=(left+q)*.5;
+            flux[k]+=(Math.max(-1.1,Math.min(1.1,target))-flux[k])*Math.min(1,dt*9);
+            transport[k]=Math.max(-.65,Math.min(.65,transport[k]*Math.exp(-dt*.42)+flux[k]*dt));
+          }
           i=j;
         }
         sim.acc-=dt;
@@ -4649,6 +4659,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           uniform vec2 uFluid;
           uniform float uGravityLevel; // area-corrected mean surface, span-dependent scale
           uniform float uLiquidField[24];
+          uniform vec2 uLiquidFlow[24];
+          vec2 cpLiquidFlow(float x){
+            float q=clamp(x,0.,1.)*23.;vec2 v=vec2(0.);
+            for(int i=0;i<24;i++)v+=uLiquidFlow[i]*max(0.,1.-abs(q-float(i)));
+            return v;
+          }
           float cpLiquidHeight(float x){
             float q=clamp(x,0.,1.)*23.;float v=0.;
             for(int i=0;i<24;i++){v+=uLiquidField[i]*max(0.,1.-abs(q-float(i)));}
@@ -4936,6 +4952,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float ripple=.009*sin(localX*9.2-clock*3.1+.9*sin(phaseA));
             float fieldU=.5+.5*p.x/max(radius+halfW,1.);
             float smallWave=cpLiquidHeight(fieldU)+uMotion*(swell+ripple);
+            vec2 circulation=cpLiquidFlow(fieldU);
             float wallRise=.1645448*exp(-max(0.,-sdf)/max(halfW*.19,.001));
             float plane=(p.y-uGravityLevel)/max(halfW,1.)-wave*.55-smallWave+wallRise;
             // Clip the viewing ray through an inset liquid volume, not a flat wet mask.
@@ -4992,6 +5009,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 ray=refract(glassRay,entryN,1.46/1.333);
             if(dot(ray,ray)<.001)ray=reflect(glassRay,entryN);
             vec2 opticalShift=entryShift+ray.xy*thickness*.58/max(abs(ray.z),.38);
+            // Flow-driven displacement is limited to the submerged optical detail.
+            // A depth profile reverses the horizontal motion near the chamber floor.
+            float flowDepth=clamp(thickness/max(2.*chord,.001),0.,1.);
+            float flowProfile=cos(flowDepth*3.14159265);
+            opticalShift.x+=circulation.y*.045*flowProfile*wet;
             float opticalU=clamp(u+dot(opticalShift,radial),-.98,.98);
             vec3 exitN=normalize(vec3(radial*opticalU,-sqrt(max(.002,1.-opticalU*opticalU))));
             vec3 rearGlassRay=refract(ray,-exitN,1.333/1.46);
@@ -5151,7 +5173,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=vec3(.94,.99,1.)*peakEnergy;
             // Sparse tiny refractive bubble rims, confined to wet regions.
             vec2 fluidUV=p/max(halfW,1.);
-            vec2 drift=vec2(.085*sin(clock*.65+fluidUV.y*1.6)+.045*sin(phaseA),clock*.085+.035*cos(fluidUV.x*2.+clock*.7))*uMotion;
+            vec2 drift=vec2(-circulation.y*.32*flowProfile,clock*.085+.035*cos(fluidUV.x*2.+clock*.7)-circulation.x*.065)*uMotion;
             vec2 bp=(fluidUV+opticalShift*.32)*1.15+drift;
             vec2 bc=floor(bp),bf=fract(bp);
             vec2 bh=fract(sin(vec2(dot(bc,vec2(91.7,241.3)),dot(bc,vec2(191.3,117.1))))*1358.37);
@@ -5196,7 +5218,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.deleteShader(vs);gl.deleteShader(fs);
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
         const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uHDR','uLiquidField[0]'])loc[name]=gl.getUniformLocation(program,name);
+        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uHDR','uLiquidField[0]','uLiquidFlow[0]'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         const meshPosition=gl.getAttribLocation(program,'aMeshPosition'),meshScale=gl.getUniformLocation(program,'uMeshScale'),meshMode=gl.getUniformLocation(program,'uMeshMode');
         const meshBuffer=gl.createBuffer(),meshIndices=gl.createBuffer(),meshNormals=gl.createBuffer();
@@ -5297,6 +5319,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         gl.uniform1f(loc.uGravityLevel,gravity.level*scale*pixelScale);
         gl.uniform1fv(loc['uLiquidField[0]'],liquidField);
+        const flowState=arc._cpNonlinearLiquid;
+        const flowUniform=flowState.packedFlow||(flowState.packedFlow=new Float32Array(CP_LIQUID_N*2));
+        for(let i=0;i<CP_LIQUID_N;i++){flowUniform[i*2]=flowState.flux[i];flowUniform[i*2+1]=flowState.transport[i];}
+        gl.uniform2fv(loc['uLiquidFlow[0]'],flowUniform);
         gl.uniform4fv(loc['uWaves[0]'],waveUniform);
         // Projection stays on the receiver quad; chamber pixels are now rasterized
         // from real indexed geometry. The analytic quad remains a runtime fallback.
