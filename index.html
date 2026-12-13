@@ -4903,7 +4903,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float fade=smoothstep(0.,max(h*.48,8.),edge)*smoothstep(0.,.09,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
           float peak=max(irradiance.r,max(irradiance.g,irradiance.b));
           vec3 chroma=irradiance/max(peak,.0001);
-          vec3 light=mix(cpDisplay(chroma),vec3(1.),smoothstep(.35,1.8,peak)*.82);
+          vec3 light=mix(cpDisplay(chroma),vec3(1.),smoothstep(.22,1.4,peak)*.92);
           // Estimate translucent contact occlusion using the projected
           // chamber footprint and the two studio emitters' directions.
           // This is a local receiver approximation, not opaque AO.
@@ -4941,7 +4941,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           shadowAlpha+=contactOpacity;
           vec3 shadowColor=shadowRGB/max(shadowAlpha,.0001);
           shadowAlpha=min(shadowAlpha,.24)*fade;
-          float causticAlpha=(1.-exp(-peak*1.25))*fade*mask;
+          float causticAlpha=(1.-exp(-peak*.92))*fade*mask;
           // Composite contact shadows and projected light separately. Normal
           // alpha blending tinted photons onto the pale card made them darker.
           if(receiverMode<.5)gl_FragColor=vec4(shadowColor,shadowAlpha);
@@ -4971,9 +4971,18 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           gl.bindTexture(gl.TEXTURE_2D,c.tex);
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+          // 19.7.5: preserve concentrated light in a floating point receiver
+          // when renderable, filterable and blendable half-float is supported.
+          const half=gl.getExtension('OES_texture_half_float');
+          const hdr=half&&gl.getExtension('OES_texture_half_float_linear')&&gl.getExtension('EXT_color_buffer_half_float');
+          c.receiverHDR=!!hdr;
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,hdr?half.HALF_FLOAT_OES:gl.UNSIGNED_BYTE,null);
           gl.bindFramebuffer(gl.FRAMEBUFFER,c.fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,c.tex,0);
-          if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Caustic receiver incomplete');
+          if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){
+            c.receiverHDR=false;
+            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+            if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Caustic receiver incomplete');
+          }
           c.n=n;
         }
         const rows=Math.max(12,Math.min(144,Math.ceil(radius*span*1.5))),cols=32,key=rows+':'+cols;
@@ -5036,6 +5045,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
         }
         chart.canvas.dataset.externalCaustics=c.external?'coherent-caustics-8192':'legacy';
+        chart.canvas.dataset.causticRange=c.receiverHDR?'half-float':'rgba8';
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.useProgram(c.resolve);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(c.resolvePos);gl.vertexAttribPointer(c.resolvePos,2,gl.FLOAT,false,0,0);
         gl.bindTexture(gl.TEXTURE_2D,c.tex);gl.uniform1i(c.r.rays,0);gl.uniform2f(c.r.texel,1/n,1/n);gl.uniform3f(c.r.color,...rgb);
@@ -6118,7 +6128,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 extinction,p-frontPoint.xy*halfW,halfW,backdrop);
               float confidence=smoothstep(.008,.11,shellHit)*smoothstep(.03,.22,thickness);
               vec3 newWater=traced*exp(-extinction*thickness*.16)+inScatter+surfaceFocused*wet;
-              water=mix(water,newWater,.82*confidence);
+              // Preserve smooth transmitted body radiance; use bounded ray transport for detail.
+              water=mix(water,newWater,.38*confidence);
             }
             if(uPhotonReady>.5){
               vec2 uv=vec2(.5+p.x/(2.*uPhotonExtent),.5-p.y/(2.*uPhotonExtent));
@@ -6195,7 +6206,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float linkedGlint=cpLensGlint(angle,start,span,radius,halfW,clock);
             float glintEnergy=foldLight*.12*cpOceanStudioLight(reflected);
             glintEnergy+=cpOceanStudioLight(reflected)*fresnel*(shellEdge*.65+shellInner*.45);
-            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*1.65+meniscus*crestSpark*1.42;
+            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*2.0+meniscus*crestSpark*1.75;
             float peakEnergy=max(0.,glintEnergy+crestEnergy);
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
             float broadBevel=exp(-pow(abs((sdf+glassWidth)/max(1.4,halfW*.065)),2.));
@@ -6270,6 +6281,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 bubbleRadiance=mix(col,max(optics,col*.56)+inScatter*.35,.55);
               float studioReflection=cpOceanStudioLight(rr);
               bubbleRadiance+=environment(rr)*F*min(1.,studioReflection)*.16;
+              float bubbleRim=pow(1.-ci,2.2);
+              bubbleRadiance+=vec3(.72,.94,1.)*bubbleRim*.30+cpVisibleReflection(rr)*F*.40;
               col=mix(col,bubbleRadiance,mask);
             }
             float alpha=mix(.018,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.44+fresnel*.20+meniscus*.38+spec*.26+bubble*.17+shellEdge*.65+shellInner*.30+cpOceanStudioLight(reflected)*.35;
