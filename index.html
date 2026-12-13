@@ -5077,6 +5077,36 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             return h*uMotion;
           }
+          // 18.3: differential gravity-capillary surface optics. The Hessian
+          // describes how neighboring transmitted rays converge beneath a crest.
+          vec3 cpCapillaryHessian(float x,float z,float t,vec2 flow){
+            vec3 h=vec3(0.);
+            for(int i=0;i<3;i++){
+              float j=float(i),k=6.2+j*3.1,kz=(i==1?-1.:1.)*(2.1+j*.65);
+              float K=length(vec2(k,kz)),omega=sqrt(2.4*K+.045*K*K*K);
+              float amplitude=.022/(1.+j*.85)*exp(-.006*K*K)*(1.+.35*min(1.,abs(flow.x)));
+              float v=-amplitude*sin(k*(x-flow.y*.42)+kz*z-omega*t+j*2.17);
+              h+=v*vec3(k*k,k*kz,kz*kz);
+            }
+            return h*uMotion;
+          }
+          float cpSurfaceFocus(float x,float z,float distance,float clock,vec2 flow,float bend,float amp){
+            // Paraxial Snell mapping for light entering from the upper studio.
+            // Back-project the receiver to the free surface before evaluating
+            // the differential ray area; finite aperture limits singularities.
+            float sx=x+distance*.24;
+            float sz=z+distance*.32;
+            float phase=sx*2.35-clock*1.75;
+            float phaseB=sx*3.8+clock*1.12+.45*sin(phase);
+            vec3 H=cpCapillaryHessian(sx,sz,clock,flow);
+            H.x+=uMotion*(-.1933*sin(phase)-.3534*sin(2.*phase+.65)-.2599*sin(phaseB));
+            H.z+=2.*bend-3.61*amp*sin(sx*2.8-clock*1.36+.35*sin(phase)+1.9*sz);
+            float L=distance*(1.-1./1.333);
+            float a=1.-L*H.x,b=-L*H.y,d=1.-L*H.z;
+            float determinant=a*d-b*b;
+            float density=1./sqrt(determinant*determinant+.075);
+            return clamp(density-1.,0.,2.5);
+          }
           float cpSurfaceDepth(float d,float tilt,float bend,float phase,float amp){
             return tilt*d+bend*d*d+amp*(sin(phase+1.9*d)-sin(phase));
           }
@@ -5502,11 +5532,28 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // The converging bundle also illuminates the rear dielectric wall.
             // This local transport approximation avoids an independent painted
             // wave pattern and makes the focusing follow the chamber shape.
-            water+=focusedVolume*wet;
+            // Surface-generated caustic folds: integrate three submerged
+            // receiver slices, attenuated on both illumination and view paths.
+            // Unlike the glass-only bundle, these folds move with the liquid.
+            vec3 surfaceFocused=vec3(0.);
+            for(int fi=0;fi<3;fi++){
+              float fraction=(float(fi)+.5)/3.;
+              float sampleZ=mix(-chord,cut,fraction);
+              float surfaceY=cpSurfaceDepth(sampleZ,tilt,bend,depthPhase,depthAmp)
+                            +cpCapillary(localX,sampleZ,clock,circulation);
+              float waterBelow=max(0.,plane-surfaceY);
+              float distance=clamp(waterBelow,0.,3.2);
+              float focus=cpSurfaceFocus(localX,sampleZ,distance,clock,circulation,bend,depthAmp);
+              float gate=smoothstep(.045,.22,waterBelow);
+              vec3 attenuation=exp(-extinction*(distance*.42+max(0.,cut-sampleZ)));
+              surfaceFocused+=keyRadiance*attenuation*focus*gate*.105;
+            }
+            water+=focusedVolume*wet+surfaceFocused*wet;
+
             float foldLight=clamp(focusPeak*.22,0.,1.)*wet;
             float foldDistance=1.-foldLight;
             float foldGate=wet;
-            water+=focusedVolume*clamp(1.+curvature*.16,.65,1.5)*.32;
+            water+=focusedVolume*clamp(1.+curvature*.16,.65,1.5)*.20*wet;
             // The clear headspace is almost transparent, not a painted pale inner band.
             vec3 air=mix(vec3(.94,.98,1.),environment(glassRay),.16);
             vec3 airExit=cpTransmit(glassRay,-exitN,1.46);
