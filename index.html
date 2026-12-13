@@ -3730,7 +3730,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const sorted=list.map(p=>p.cpu).sort((a,b)=>a-b);
       const p95=sorted[Math.ceil(sorted.length*.95)-1];
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 24.7.6 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
+      panel.textContent='PHASE 25.1 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -6929,10 +6929,52 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       }catch(e){tile.motionValid=false;}
       finally{gl.activeTexture(gl.TEXTURE0);}
     }
+    // Phase 25.1: independent geometry/lighting inputs. A compact 24x1
+    // profile stores surface height, slope, velocity and active-water mask.
+    // The existing material history remains untouched.
+    function cpOceanGeometryUpdate(gpu,tile,arc,now){
+      const gl=gpu.gl,sim=arc._cpNonlinearLiquid;
+      tile.geometryReady=false;
+      if(!sim?.eta||!sim.vel||!sim.active||!arc._cpGravity)return false;
+      try{
+        const n=CP_LIQUID_N,half=(arc.outerRadius-arc.innerRadius)*.5;
+        const mid=(arc.outerRadius+arc.innerRadius)*.5;
+        const gap=arc.endAngle-arc.startAngle>=Math.PI*2-.0001?0:Math.min((arc.endAngle-arc.startAngle)*.12,1.6/Math.max(mid,1));
+        // Advance the same CPU fluid field even when the material is reused.
+        cpLiquidStep(arc,mid,half,arc.startAngle+gap,arc.endAngle-arc.startAngle-2*gap,arc._cpGravity.level,now,true,[],gap);
+        const state=arc._cpNonlinearLiquid;
+        if(!state?.eta||!state.vel||!state.active)return false;
+        const data=tile.geometryData||(tile.geometryData=new Uint8Array(n*4));
+        const encode=(v,range)=>Math.round(128+127*Math.max(-1,Math.min(1,v/range)));
+        const dx=2*Math.max(arc.outerRadius,1)/(n-1);
+        for(let i=0;i<n;i++){
+          const h=state.eta[i],left=i>0&&state.active[i-1]?state.eta[i-1]:h,right=i<n-1&&state.active[i+1]?state.eta[i+1]:h;
+          data[i*4]=encode(h,.22);
+          data[i*4+1]=encode((right-left)*half/(2*dx),.5);
+          data[i*4+2]=encode(state.vel[i],1.4);
+          data[i*4+3]=state.active[i]?255:0;
+        }
+        const fresh=!tile.geometryTex;
+        if(fresh)tile.geometryTex=gl.createTexture();
+        if(!tile.geometryTex)return false;
+        gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,tile.geometryTex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+        if(fresh){
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,1,0,gl.RGBA,gl.UNSIGNED_BYTE,data);
+        }else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n,1,gl.RGBA,gl.UNSIGNED_BYTE,data);
+        tile.geometryReady=true;tile.geometryTime=now;return true;
+      }catch(e){tile.geometryReady=false;return false;}
+      finally{gl.activeTexture(gl.TEXTURE0);}
+    }
     function cpOceanBatchTarget(gpu,batch,index,w,h){
       const gl=gpu.gl;let t=batch.tiles.get(index);
       if(t&&t.w===w&&t.h===h)return t;
-      if(t){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);if(t.historyTex)gl.deleteTexture(t.historyTex);if(t.historyFb)gl.deleteFramebuffer(t.historyFb);if(t.motionTex)gl.deleteTexture(t.motionTex);batch.tiles.delete(index);}
+      if(t){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);if(t.historyTex)gl.deleteTexture(t.historyTex);if(t.historyFb)gl.deleteFramebuffer(t.historyFb);if(t.motionTex)gl.deleteTexture(t.motionTex);if(t.geometryTex)gl.deleteTexture(t.geometryTex);batch.tiles.delete(index);}
       const tex=gl.createTexture(),fb=gl.createFramebuffer();
       try{
         gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -7068,6 +7110,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         batch.items=[];chart._cpBatchActive=batch;
         for(let i=arcs.length-1;i>=0;i--)if(!cpProfileStage('material',()=>cpOcean3DArc(chart,arcs[i],i,ctx)))throw Error('Chamber render failed');
         chart._cpBatchActive=null;
+        let geometryCount=0;
+        cpProfileStage('liveGeometry',()=>{for(const item of batch.items)if(cpOceanGeometryUpdate(gpu,item.tile,item.arc,chart._cpOpticalFrameTime))geometryCount++;});
+        chart.canvas.dataset.liveGeometry=geometryCount+'/'+batch.items.length;
         const dpr=Math.min(chart.currentDevicePixelRatio||1,2048/Math.max(chart.width,chart.height))*(chart._cpMaterialScale??1);
         const w=Math.max(1,Math.ceil(chart.width*dpr)),h=Math.max(1,Math.ceil(chart.height*dpr));
         if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;
@@ -7108,7 +7153,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         gl.viewport(0,0,w,h);ctx.save();
         try{ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='medium';cpProfileStage('copy',()=>ctx.drawImage(canvas,0,0,chart.width,chart.height));}finally{ctx.restore();}
-        for(const [i,t] of batch.tiles)if(i>=arcs.length){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);gl.deleteTexture(t.historyTex);gl.deleteFramebuffer(t.historyFb);if(t.motionTex)gl.deleteTexture(t.motionTex);batch.tiles.delete(i);}
+        for(const [i,t] of batch.tiles)if(i>=arcs.length){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);gl.deleteTexture(t.historyTex);gl.deleteFramebuffer(t.historyFb);if(t.motionTex)gl.deleteTexture(t.motionTex);if(t.geometryTex)gl.deleteTexture(t.geometryTex);batch.tiles.delete(i);}
         chart.canvas.dataset.chamberPipeline='gpu-batch';chart.canvas.dataset.motionMode=program.warp?'optical + indirect motion':'blend fallback';chart.canvas.dataset.motionFields=String(batch.items.filter(i=>i.tile.motionValid).length)+'/'+batch.items.length;return true;
       }catch(e){chart._cpBatchDisabled=true;chart.canvas.dataset.chamberPipeline='fallback';console.warn('ClearPath GPU batch fallback',e);return false;}
       finally{chart._cpBatchActive=null;gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE0);}
@@ -7444,7 +7489,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
         });
       },
-      beforeDestroy(chart){const batch=chart._cpOceanBatch;if(batch){for(const t of batch.tiles.values()){batch.owner.gl.deleteTexture(t.tex);batch.owner.gl.deleteFramebuffer(t.fb);batch.owner.gl.deleteTexture(t.historyTex);batch.owner.gl.deleteFramebuffer(t.historyFb);if(t.motionTex)batch.owner.gl.deleteTexture(t.motionTex);}chart._cpOceanBatch=null;}const receiver=chart._cpReceiverGPU;if(receiver){const g=receiver.owner;if(g.receiverTexture===receiver.texture){g.receiverTexture=null;g.receiverReady=false;g.receiverChart=null;}g.gl.deleteTexture(receiver.texture);chart._cpReceiverGPU=null;}for(const arc of chart.getDatasetMeta(0).data){const h=arc._cpHDRHistory;if(h){const gpu=cpOcean3DCreate();if(gpu&&h.owner===gpu.hdr)for(const q of h.targets){gpu.gl.deleteTexture(q.tex);gpu.gl.deleteFramebuffer(q.fb);}arc._cpHDRHistory=null;}}cpWaterDynamicDetach(chart);if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);if(chart._cpWaterGlintFrame)cancelAnimationFrame(chart._cpWaterGlintFrame);chart._cpWaterBubble?.remove();chart._cpPayoffLens?.remove();},
+      beforeDestroy(chart){const batch=chart._cpOceanBatch;if(batch){for(const t of batch.tiles.values()){batch.owner.gl.deleteTexture(t.tex);batch.owner.gl.deleteFramebuffer(t.fb);batch.owner.gl.deleteTexture(t.historyTex);batch.owner.gl.deleteFramebuffer(t.historyFb);if(t.motionTex)batch.owner.gl.deleteTexture(t.motionTex);if(t.geometryTex)batch.owner.gl.deleteTexture(t.geometryTex);}chart._cpOceanBatch=null;}const receiver=chart._cpReceiverGPU;if(receiver){const g=receiver.owner;if(g.receiverTexture===receiver.texture){g.receiverTexture=null;g.receiverReady=false;g.receiverChart=null;}g.gl.deleteTexture(receiver.texture);chart._cpReceiverGPU=null;}for(const arc of chart.getDatasetMeta(0).data){const h=arc._cpHDRHistory;if(h){const gpu=cpOcean3DCreate();if(gpu&&h.owner===gpu.hdr)for(const q of h.targets){gpu.gl.deleteTexture(q.tex);gpu.gl.deleteFramebuffer(q.fb);}arc._cpHDRHistory=null;}}cpWaterDynamicDetach(chart);if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);if(chart._cpWaterGlintFrame)cancelAnimationFrame(chart._cpWaterGlintFrame);chart._cpWaterBubble?.remove();chart._cpPayoffLens?.remove();},
       afterEvent(chart,args){if(chart.canvas?.id==='cpPayoffChart'&&args.event.type==='mouseout')chart._cpPayoffLens?.classList.remove('is-visible');},
       beforeDatasetsDraw(chart){
         if(!['debtChart','budgetChart'].includes(chart.canvas?.id))return;
