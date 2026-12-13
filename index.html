@@ -3700,13 +3700,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           chart._cpWaterLastDraw=now;chart._cpWaterClock=now;
           chart._cpWaterImpulses=(chart._cpWaterImpulses||[]).filter(w=>now-w.time<1900);
           if(!chart._cpFocusFrame&&!chart._cpWaterGlintFrame&&!(chart._cpWaterFill<1)){
-            const began=performance.now();chart.draw();
+            const began=performance.now();
+            const interval=began-(chart._cpLastRenderStart??began-33);chart._cpLastRenderStart=began;
+            chart._cpFrameInterval=(chart._cpFrameInterval??interval)*.8+interval*.2;
+            chart.draw();
             const elapsed=performance.now()-began;
             chart._cpDrawMs=(chart._cpDrawMs??elapsed)*.85+elapsed*.15;
             chart._cpDrawCount=(chart._cpDrawCount||0)+1;
             if(chart._cpDrawCount%12===0){const q=chart._cpOpticalQuality??1;
-              if(chart._cpDrawMs>28)chart._cpOpticalQuality=Math.max(0,q-1);
-              else if(chart._cpDrawMs<12)chart._cpOpticalQuality=Math.min(3,q+1);
+              if(chart._cpDrawMs>28||(chart._cpFrameInterval??0)>48)chart._cpOpticalQuality=Math.max(0,q-1);
+              else if(chart._cpDrawMs<12&&(chart._cpFrameInterval??100)<36)chart._cpOpticalQuality=Math.min(3,q+1);
             }
             chart.canvas.dataset.opticalQuality=String(chart._cpOpticalQuality);
             chart.canvas.dataset.drawMs=chart._cpDrawMs.toFixed(1);
@@ -5124,7 +5127,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const {gl,caustics:c,canvas,buffer}=gpu;if(!c)return false;
       const {x,y,innerRadius:ri,outerRadius:ro}=arc,h=(ro-ri)*.5*scale,radius=(ro+ri)*.5*scale;
       try{
-        const n=Math.max(64,Math.ceil(size*.60));
+        const n=Math.max(48,Math.ceil(size*((chart._cpOpticalQuality??1)<2?.45:.60)));
         gl.activeTexture(gl.TEXTURE0);
         if(c.n!==n){
           gl.bindTexture(gl.TEXTURE_2D,c.tex);
@@ -5144,7 +5147,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
           c.n=n;
         }
-        const rows=Math.max(12,Math.min(144,Math.ceil(radius*span*1.5))),cols=32,key=rows+':'+cols;
+        const low=(chart._cpOpticalQuality??1)<2;
+        const rows=Math.max(8,Math.min(low?40:144,Math.ceil(radius*span*(low?.65:1.5)))),cols=low?12:32,key=rows+':'+cols;
         if(c.key!==key){
           const data=new Float32Array(rows*cols*4);
           let k=0;for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){const hash=(v)=>{const n=Math.sin(v*127.1+311.7)*43758.5453;return n-Math.floor(n);};const id=i*cols+j;data[k++]=(i+.15+.70*hash(id+1))/rows;data[k++]=(j+.15+.70*hash(id+913))/cols;data[k++]=((j+3*i)%cols+.15+.70*hash(id+1721))/cols;data[k++]=((i+5*j)%rows+.15+.70*hash(id+3791))/rows;}
@@ -5170,8 +5174,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(c.external){
           const L=c.externalLoc;
           // Area-based photon budget: retain full sampling for large chambers.
-          const cap=[24,32,48,64][chart._cpOpticalQuality??1];
-          const side=Math.max(12,Math.min(cap,Math.ceil(cap*Math.sqrt(Math.min(1,span/3.2)))));
+          const cap=[12,24,48,64][chart._cpOpticalQuality??1];
+          const side=Math.max(8,Math.min(cap,Math.ceil(cap*Math.sqrt(Math.min(1,span/3.2)))));
           const count=side*side;
           c.sampleBuffers ||= new Map();
           if(!c.sampleBuffers.has(side)){
@@ -6160,7 +6164,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float crossings=0.;
             float previousD=-chord;
             float previousSign=backPlane;
-            for(int seg=1;seg<=8;seg++){
+            if(uOpticalQuality>=2.)for(int seg=1;seg<=8;seg++){
               float nextD=mix(-chord,chord,float(seg)/8.);
               float r=max(0.,.1645448*exp(-max(0.,wettingLimit-abs(nextD))/.19)-wallBase);
               float nextSign=plane+r-cpSurfaceDepth(nextD,tilt,bend,depthPhase,depthAmp)-cpCapillary(localX,nextD,clock,circulation)-cpWaveGeometry(localX,nextD,clock,uMotion)+cpWaveGeometry(localX,0.,clock,uMotion);
@@ -6195,7 +6199,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Keep cut as the frontmost visible interface, but absorption
             // follows total submerged distance, including disconnected intervals.
             if(crossings>.5)cut=frontSurface;
-            float thickness=clamp(wetLength,0.,2.*chord);
+            float thickness=uOpticalQuality>=2.?clamp(wetLength,0.,2.*chord):max(0.,chord+cut);
             float wet=smoothstep(0.,.12,thickness)*cavity;
             float surfaceBand=max(smoothstep(-.025,.035,backPlane)*(1.-smoothstep(-.035,.025,frontPlane)),step(.5,crossings)*smoothstep(.015,.10,thickness))*cavity;
             float waveSlope=uMotion*(.24675*cos(phaseA)+.2209*cos(2.*phaseA+.65)+.024*(3.8+1.0575*cos(phaseA))*cos(phaseB))+(cpLiquidHeight(fieldU+.012)-cpLiquidHeight(fieldU-.012))/.024*halfW/max(2.*(radius+halfW),1.);
@@ -6249,7 +6253,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 cavityRay=ray;
             float freeDenom=dot(cavityRay,freeN);
             float safeDenom=abs(freeDenom)>.0001?freeDenom:(freeDenom<0.?-.0001:.0001);
-            float crossing=validPath?cpTraceSurface(entryPoint,cavityRay,cavityLength,surfaceAnchor,localX-frontPoint.x,clock,circulation):-1.;
+            float crossing=-1.;
+            if(validPath){if(uOpticalQuality>=2.)crossing=cpTraceSurface(entryPoint,cavityRay,cavityLength,surfaceAnchor,localX-frontPoint.x,clock,circulation);
+            else crossing=-dot(entryPoint-surfaceAnchor,freeN)/safeDenom;}
             float freeTIR=0.;
             if(validPath&&crossing>.002&&crossing<cavityLength-.002){
               vec3 boundary=entryPoint+cavityRay*crossing;
@@ -6480,17 +6486,22 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Sample three points along the visible submerged column. Each
             // receives an inverse-mapped bundle from the upper studio emitter.
             for(int fi=0;fi<3;fi++){
-              float fraction=(float(fi)+.5)/3.;
+              if(uOpticalQuality<1.5&&fi>0)break;
+              float fraction=uOpticalQuality<1.5?.5:(float(fi)+.5)/3.;
               float sampleZ=mix(-chord,cut,fraction);
               float surfaceY=cpTraceHeight(localX,sampleZ,clock,circulation)-cpWaveGeometry(localX,0.,clock,uMotion);
               float waterBelow=max(0.,plane-surfaceY);
               float distance=clamp(waterBelow,0.,3.2);
               vec3 incident=normalize(vec3(.26,.89,-.36));
-              float focus=cpInternalFocus(vec2(localX,sampleZ),distance,clock,circulation,incident);
+              float focus=0.;
+              if(waterBelow>.045){
+                if(uOpticalQuality>=2.)focus=cpInternalFocus(vec2(localX,sampleZ),distance,clock,circulation,incident);
+                else{float L=distance*(1.-1./1.333);float det=1.-L*curvature;focus=clamp(1./sqrt(det*det+.09)-1.,0.,3.);}
+              }
               internalPeak=max(internalPeak,focus);
               float gate=smoothstep(.045,.22,waterBelow);
               vec3 attenuation=exp(-extinction*(distance*.42+max(0.,cut-sampleZ)));
-              surfaceFocused+=keyRadiance*attenuation*focus*gate*.18;
+              surfaceFocused+=keyRadiance*attenuation*focus*gate*(uOpticalQuality<1.5?.42:.18);
             }
             water+=focusedVolume*.16*wet+surfaceFocused*wet;
 
@@ -6504,7 +6515,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             air=mix(air,cpReceiverSample(p+entryShift*halfW,airExit,halfW,air),.85*uSceneReady);
             // Dedicated GPU optical transport replaces the legacy body color
             // where the camera ray has a valid cavity entry.
-            if(uGPUWaterReady>.5&&validPath){
+            if(uOpticalQuality>=2.&&uGPUWaterReady>.5&&validPath){
               vec3 traced=cpTraceLiquid(entryPoint+ray*.004,ray,surfaceAnchor,
                 localX-frontPoint.x,clock,circulation,innerAxes,outerAxes,radial,
                 extinction,p-frontPoint.xy*halfW,halfW,backdrop);
@@ -6532,7 +6543,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 integrated+=photons*gate*exp(-extinction*thickness*f)/3.;
               }
               // Avoid adding the same forward cache twice when camera paths merge it.
-              water+=integrated*(uGPUWaterReady>.5&&validPath?.18:.75)*wet;
+              water+=integrated*(uOpticalQuality>=2.&&uGPUWaterReady>.5&&validPath?.18:.75)*wet;
             }
             // Evaluate the reflected water-side path at the actual crest.
             if(uGPUWaterReady>.5&&surfaceBand>.002){
@@ -6866,7 +6877,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.uniform4fv(loc['uWaves[0]'],waveUniform);
         // Projection stays on the receiver quad; chamber pixels are now rasterized
         // from real indexed geometry. The analytic quad remains a runtime fallback.
-        if(!projection&&gl.getContextAttributes()?.depth&&gpu.meshPosition>=0&&gpu.meshNormal>=0&&gpu.meshBuffer&&gpu.meshIndices&&gpu.meshNormals&&gpu.liquidBuffer&&gpu.liquidNormals&&gpu.liquidIndices){
+        if(!projection&&quality>=2&&gl.getContextAttributes()?.depth&&gpu.meshPosition>=0&&gpu.meshNormal>=0&&gpu.meshBuffer&&gpu.meshIndices&&gpu.meshNormals&&gpu.liquidBuffer&&gpu.liquidNormals&&gpu.liquidIndices){
           try{
             cpOceanMeshDraw(gpu,arc,mid,t*.5,startAngle+gap,arcSpan,extent,scale,{time:simTime,motion:motion?1:0,waves:waveUniform,waveScale,level:gravity.level,field:liquidField});
           }catch(meshError){
@@ -6906,7 +6917,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       beforeDatasetsDraw(chart){
         if(!['debtChart','budgetChart'].includes(chart.canvas?.id))return;
         chart._cpOpticalFrameTime=performance.now();
-        if(chart._cpOpticalQuality==null)chart._cpOpticalQuality=matchMedia('(pointer:coarse)').matches?1:2;
+        if(chart._cpOpticalQuality==null)chart._cpOpticalQuality=matchMedia('(pointer:coarse)').matches?0:2;
         chart._cpOpticalFrameId=(chart._cpOpticalFrameId||0)+1;
         const arcs=chart.getDatasetMeta(0).data,arc=arcs.find(a=>a.outerRadius>0);
         if(!arc)return;
