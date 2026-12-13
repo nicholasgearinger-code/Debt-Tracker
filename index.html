@@ -5462,36 +5462,68 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float highlightBloom=spreadGate*(broadBevel*.045+broadFold*.085)+surfaceBand*surfaceGlint*.045;
             col+=mix(brightTint,vec3(.94,.99,1.),.62)*highlightBloom;
             col+=vec3(.94,.99,1.)*peakEnergy;
-            // Persistent spherical air inclusions: project the particle field
-            // through the liquid and shade the nearest visible bubble.
+            // 17.5: intersect the nearest submerged air sphere with the
+            // refracted viewing ray, then trace both dielectric interfaces.
             vec2 fluidUV=p/max(halfW,1.);
-            float bubble=0.,bubbleHighlight=0.,nearestDepth=-2.;
-            vec3 bubbleColor=col;
-            float submerged=smoothstep(.035,.14,frontPlane)*cavity;
+            float bubble=0.,bubbleHighlight=0.,nearestT=100.;
+            vec4 visibleBubble=vec4(0.);
+            vec3 bubbleEntry=vec3(0.);
+            vec3 bubbleView=normalize(ray);
+            if(bubbleView.z>-.15)bubbleView=vec3(0.,0.,-1.);
+            vec3 bubbleOrigin=vec3(fluidUV+entryShift,chord);
             for(int bi=0;bi<12;bi++){
               vec4 particle=uPhysicalBubbles[bi];
               float br=particle.z;
               if(br<.008)continue;
-              vec2 offset=fluidUV+opticalShift*.18-particle.xy;
-              float d=length(offset)/br;
-              if(d>1.10||particle.w<nearestDepth)continue;
-              nearestDepth=particle.w;
-              float mask=(1.-smoothstep(.94,1.06,d))*submerged;
-              vec2 xy=offset/br;
-              float bz=sqrt(max(.001,1.-dot(xy,xy)));
-              vec3 bn=normalize(vec3(xy,bz));
-              float F=cpDielectric(bz,1.333);
-              vec3 rr=reflect(-view,bn);
-              vec3 tr=refract(-view,bn,1.333);
-              float tir=1.-step(.001,dot(tr,tr));
-              vec3 reflectedBubble=environment(rr);
-              vec3 transmittedBubble=mix(col*.76,environment(tr)*transmission,.25);
-              vec3 optics=mix(transmittedBubble,reflectedBubble,max(F,tir));
-              bubble=exp(-pow((d-.93)*15.,2.))*submerged;
-              bubbleHighlight=max(0.,cpOceanStudioLight(rr))*F*mask;
-              bubbleColor=mix(col,optics,mask*.90)+mix(brightTint,vec3(1.),.65)*bubble*.18;
+              vec3 center=vec3(particle.xy,particle.w);
+              vec3 oc=bubbleOrigin-center;
+              float B=dot(oc,bubbleView),C=dot(oc,oc)-br*br;
+              float disc=B*B-C;
+              if(disc<=0.)continue;
+              float t=-B-sqrt(disc);
+              if(t<0.||t>=nearestT)continue;
+              vec3 entry=bubbleOrigin+bubbleView*t;
+              // The volume spans from the rear cavity to the water cut.
+              if(entry.z>cut+.025||entry.z< -chord-.02)continue;
+              nearestT=t;visibleBubble=particle;bubbleEntry=entry;
             }
-            col=bubbleColor;
+            if(visibleBubble.z>.008){
+              float br=visibleBubble.z;
+              vec3 center=vec3(visibleBubble.xy,visibleBubble.w);
+              vec3 bn=normalize(bubbleEntry-center);
+              float ci=clamp(-dot(bubbleView,bn),0.,1.);
+              float F=cpDielectric(ci,1.333);
+              vec3 rr=reflect(bubbleView,bn);
+              vec3 insideRay=refract(bubbleView,bn,1.333);
+              vec3 reflectedBubble=environment(rr)*exp(-extinction*min(nearestT,.8));
+              vec3 optics=reflectedBubble;
+              if(dot(insideRay,insideRay)>.001){
+                // Exact far intersection of the ray with the spherical air cavity.
+                float airDistance=max(0.,-2.*dot(bubbleEntry-center,insideRay));
+                vec3 bubbleExit=bubbleEntry+insideRay*airDistance;
+                vec3 exitNormal=normalize(bubbleExit-center);
+                float F2=cpDielectric(abs(dot(insideRay,exitNormal)),1./1.333);
+                vec3 waterExit=refract(insideRay,-exitNormal,1./1.333);
+                // Approximate the subsequent rear glass interface using the
+                // existing chamber exit normal; preserve the scene fallback.
+                vec3 bubbleGlass=refract(waterExit,-exitN,1.333/1.46);
+                vec3 outsideRay=refract(bubbleGlass,-exitN,1.46);
+                vec3 exitFallback=environment(waterExit);
+                vec3 transmittedScene=cpReceiverSample(bubbleExit.xy*halfW,outsideRay,halfW,exitFallback);
+                float remaining=max(0.,lightPath-airDistance);
+                vec3 transmittedBubble=transmittedScene*exp(-extinction*remaining);
+                // One bounded internal bounce in the air cavity.
+                vec3 internalRay=reflect(insideRay,-exitNormal);
+                vec3 internalLight=environment(internalRay)*exp(-extinction*remaining);
+                optics=reflectedBubble*F+(1.-F)*((1.-F2)*transmittedBubble+F2*internalLight);
+              }
+              float submerged=smoothstep(.01,.07,thickness)*cavity;
+              // A small analytic coverage fade antialiases the grazing silhouette.
+              float mask=smoothstep(0.,.12,ci)*submerged;
+              bubble=F*mask;
+              bubbleHighlight=cpOceanStudioLight(rr)*F*mask;
+              col=mix(col,optics+inScatter*.35,mask*.96);
+            }
             float alpha=mix(.018,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.44+fresnel*.20+meniscus*.38+spec*.26+bubble*.17+shellEdge*.65+shellInner*.30+cpOceanStudioLight(reflected)*.35;
             // Highlight-only shoulder: retain the existing liquid colors below .78,
             // compress excess radiance smoothly and desaturate only very bright peaks.
