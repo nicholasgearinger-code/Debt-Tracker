@@ -3708,7 +3708,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             const began=performance.now();
             const interval=began-(chart._cpLastRenderStart??began-33);chart._cpLastRenderStart=began;
             chart._cpFrameInterval=(chart._cpFrameInterval??interval)*.8+interval*.2;
-            if(chart._cpFrameInterval>36)chart._cpCameraInterleave=true;
+            if((chart._cpOpticalQuality??1)===0||chart._cpFrameInterval>36)chart._cpCameraInterleave=true;
             else if(chart._cpFrameInterval<31)chart._cpCameraInterleave=false;
             chart.canvas.dataset.cameraInterleave=chart._cpCameraInterleave?'2-phase':'full';
             chart.draw();
@@ -5067,8 +5067,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
           float haloDensity=max(halo.r,max(halo.g,halo.b));
           float localPeak=smoothstep(.012,.11,max(0.,density-haloDensity));
-          vec3 irradiance=core*(1.3+7.5*ridge+5.0*localPeak*localPeak)*support
-            +skirt*.65*smoothstep(.004,.055,broad)+halo*.9*smoothstep(.003,.035,haloDensity);
+          vec3 irradiance=core*(1.0+4.2*ridge+3.0*localPeak*localPeak)*support
+            +skirt*.35*smoothstep(.004,.055,broad)+halo*.28*smoothstep(.003,.035,haloDensity);
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -5078,7 +5078,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float fade=smoothstep(0.,max(h*.48,8.),edge)*smoothstep(0.,.09,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
           float peak=max(irradiance.r,max(irradiance.g,irradiance.b));
           vec3 chroma=irradiance/max(peak,.0001);
-          vec3 light=mix(cpDisplay(chroma),vec3(1.),smoothstep(.16,.95,peak)*.95);
+          vec3 light=mix(cpDisplay(chroma),vec3(1.),smoothstep(.35,2.2,peak)*.62);
           // Estimate translucent contact occlusion using the projected
           // chamber footprint and the two studio emitters' directions.
           // This is a local receiver approximation, not opaque AO.
@@ -5116,7 +5116,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           shadowAlpha+=contactOpacity;
           vec3 shadowColor=shadowRGB/max(shadowAlpha,.0001);
           shadowAlpha=min(shadowAlpha,.24)*fade;
-          float causticAlpha=(1.-exp(-peak*2.1))*fade*mask;
+          // Soft exposure roll-off and radial falloff prevent a rectangular white receiver wash.
+          float spill=1.-smoothstep(h*.30,h*2.15,outward);
+          float causticAlpha=(1.-exp(-peak*.72))*fade*mask*spill*.62;
           // Composite contact shadows and projected light separately. Normal
           // alpha blending tinted photons onto the pale card made them darker.
           if(receiverMode<.5)gl_FragColor=vec4(shadowColor,shadowAlpha);
@@ -6010,7 +6012,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float roundness=min(halfW*.48,span*radius*.20);
             vec2 edge=vec2(abs(q)-halfW+roundness,roundness-endDist);
             float sdf=length(max(edge,0.))+min(max(edge.x,edge.y),0.)-roundness;
-            float coverage=1.-smoothstep(-.7,.7,sdf);
+            float coverage=1.-smoothstep(-.95,.95,sdf);
             if(uProjectionPass>.5){
               // Connected contact illumination, with sparse crossed caustic rays.
               float reach=max(halfW*1.28,2.);
@@ -6770,7 +6772,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const scale=1+Math.min(5,t*.20)*bulge/Math.max(ro,1);
         // Shared GPU tile, capped at 1.5x CSS pixels to protect mobile fill rate.
         const quality=chart._cpOpticalQuality??1;
-        const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[.28,.48,.85,1][quality];
+        const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[projection?.28:.35,.48,.85,1][quality];
         const extent=Math.ceil(ro*scale+t*(projection ? 1.15 : (gpu.hdr ? .27 : 0))+3),size=Math.ceil(extent*2*dpr);
         if(size>1024)return false;
         // Interleave expensive camera shading when the 30 Hz budget is missed.
