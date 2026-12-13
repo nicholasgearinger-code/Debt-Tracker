@@ -5045,11 +5045,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // Normalized Gaussian reconstruction of the sampled irradiance field.
           // Wider support suppresses isolated photon speckles without adding light.
           vec3 core=vec3(0.);
+          // Nine bilinear taps approximate the wider Gaussian reconstruction.
           float weightSum=0.;
-          for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){
+          for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
             vec2 offset=vec2(float(i),float(j));
-            float weight=exp(-dot(offset,offset)*.62);
-            core+=texture2D(rays,uv+offset*texel*1.25).rgb*weight;
+            float weight=exp(-dot(offset,offset)*.85);
+            core+=texture2D(rays,uv+offset*texel*1.55).rgb*weight;
             weightSum+=weight;
           }
           core/=weightSum;
@@ -5065,23 +5066,23 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // 19.7.4: extract coherent ridges from the reconstructed density
           // rather than displaying individual elongated photon splats.
           float broad=max(skirt.r,max(skirt.g,skirt.b));
-          float contrast=max(0.,density-broad*.72);
+          float contrast=max(0.,density-broad*.92);
           // Preserve low-energy reflected paths rather than thresholding them away.
           float ridge=smoothstep(.006,.075,contrast);
           float support=smoothstep(.003,.045,density);
           // Multiscale optical resolve: broad penumbra and narrow high-energy
           // cores derived from the same deposited photons, not painted flares.
           vec3 halo=vec3(0.);
-          for(int j=0;j<8;j++){
-            float a=float(j)*.78539816;
+          for(int j=0;j<4;j++){
+            float a=float(j)*1.5707963+.78539816;
             vec2 dir=vec2(cos(a),sin(a));
-            halo+=texture2D(rays,uv+dir*texel*6.).rgb*.075;
-            halo+=texture2D(rays,uv+dir*texel*11.).rgb*.05;
+            halo+=texture2D(rays,uv+dir*texel*6.).rgb*.15;
+            halo+=texture2D(rays,uv+dir*texel*11.).rgb*.10;
           }
           float haloDensity=max(halo.r,max(halo.g,halo.b));
           float localPeak=smoothstep(.012,.11,max(0.,density-haloDensity));
-          vec3 irradiance=core*(1.0+4.2*ridge+3.0*localPeak*localPeak)*support
-            +skirt*.35*smoothstep(.004,.055,broad)+halo*.28*smoothstep(.003,.035,haloDensity);
+          vec3 irradiance=core*(.60+5.0*ridge+3.5*localPeak*localPeak)*support
+            +skirt*.18*smoothstep(.004,.055,broad)+halo*.12*smoothstep(.003,.035,haloDensity);
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -5130,8 +5131,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 shadowColor=shadowRGB/max(shadowAlpha,.0001);
           shadowAlpha=min(shadowAlpha,.24)*fade;
           // Soft exposure roll-off and radial falloff prevent a rectangular white receiver wash.
-          float spill=1.-smoothstep(h*.38,h*2.15,outward);
-          float focusWeight=.30+.70*max(ridge,localPeak);
+          float spill=1.-smoothstep(h*.28,h*1.65,outward);
+          float focusWeight=.12+.88*max(ridge,localPeak);
           float causticAlpha=(1.-exp(-peak*.85))*fade*mask*spill*.66*focusWeight;
           // Composite contact shadows and projected light separately. Normal
           // alpha blending tinted photons onto the pale card made them darker.
@@ -6832,7 +6833,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const frameId=chart._cpOpticalFrameId||0;
         // Three-phase refresh provides more spatial detail on constrained devices.
         // Active impulses still invalidate cached shading immediately.
-        const phases=quality===0?(materialScale>=.8?4:materialScale>=.45?3:2):2;
+        const phases=quality===0?((chart._cpFrameInterval??33)>36?4:3):2;
         if(interleave&&tile?.owner===gpu&&tile.key===tileKey&&tile.impulse===latestImpulse&&
           frameId-tile.frame>0&&frameId-tile.frame<phases&&((frameId+index)%phases!==0)){
           ctx.drawImage(tile.canvas,dx,dy,dw,dh);
@@ -7074,7 +7075,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           const key=[chart.canvas.width,chart.canvas.height,quality,selected,...arcs.map(a=>[a.x,a.y,a.innerRadius,a.outerRadius,a.startAngle,a.endAngle].map(v=>Math.round(v*1000)).join(':'))].join('|');
           let cache=chart._cpReceiverCache;
           if(!cache||cache.owner!==gpu){cache=chart._cpReceiverCache={owner:gpu,canvas:document.createElement('canvas'),valid:false};}
-          const interval=[600,200,0,0][quality];
+          const interval=[850,200,0,0][quality];
           const age=chart._cpOpticalFrameTime-cache.time;
           // A scheduled receiver refresh is expensive. On mobile, prefer a
           // camera-reuse frame and defer briefly if recent frames are over budget.
