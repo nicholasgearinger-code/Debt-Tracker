@@ -3685,7 +3685,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       if(elapsed<1000)return;
       const fps=f.count*1000/elapsed;
       const tier=['Performance','Balanced','High','Ultra'][chart._cpOpticalQuality??1];
-      meter.textContent=Math.round(fps)+' FPS · '+tier+' · '+(1000/Math.max(fps,.01)).toFixed(0)+' ms/frame';
+      meter.textContent=Math.round(fps)+' FPS · '+tier+' · '+(1000/Math.max(fps,.01)).toFixed(0)+' ms/frame'+((chart._cpOpticalQuality??1)===0?' · '+Math.round((chart._cpMaterialScale??.45)*100)+'% res':'');
       meter.dataset.speed=fps>=28?'good':fps>=18?'mid':'low';
       chart.canvas.dataset.fps=fps.toFixed(1);
       f.start=now;f.count=0;
@@ -3724,6 +3724,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 if(chart._cpQualityHeadroom>=8){chart._cpOpticalQuality=Math.min(3,q+1);chart._cpQualityHeadroom=0;}
               }else chart._cpQualityHeadroom=0;
             }
+            // Tune camera resolution independently of photon transport, using sustained frame timing.
+            if((chart._cpOpticalQuality??1)===0&&chart._cpDrawCount%60===0){
+              const current=chart._cpMaterialScale??.45;
+              const levels=[.35,.40,.45,.50,.55];
+              const ix=levels.indexOf(current);
+              if(chart._cpFrameInterval>38||chart._cpDrawMs>29){
+                chart._cpMaterialScale=levels[Math.max(0,ix-1)];chart._cpResolutionHeadroom=0;
+              }else if(chart._cpFrameInterval<34.5&&chart._cpDrawMs<17){
+                chart._cpResolutionHeadroom=(chart._cpResolutionHeadroom||0)+1;
+                if(chart._cpResolutionHeadroom>=3){chart._cpMaterialScale=levels[Math.min(levels.length-1,ix+1)];chart._cpResolutionHeadroom=0;}
+              }else chart._cpResolutionHeadroom=0;
+            }
+            chart.canvas.dataset.materialScale=String(chart._cpMaterialScale??.45);
             chart.canvas.dataset.opticalQuality=String(chart._cpOpticalQuality);
             chart.canvas.dataset.drawMs=chart._cpDrawMs.toFixed(1);
             cpWaterFPS(chart,performance.now());
@@ -6772,7 +6785,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const scale=1+Math.min(5,t*.20)*bulge/Math.max(ro,1);
         // Shared GPU tile, capped at 1.5x CSS pixels to protect mobile fill rate.
         const quality=chart._cpOpticalQuality??1;
-        const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[projection?.28:.35,.48,.85,1][quality];
+        const materialScale=chart._cpMaterialScale??.45;
+        const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[projection?.28:materialScale,.48,.85,1][quality];
         const extent=Math.ceil(ro*scale+t*(projection ? 1.15 : (gpu.hdr ? .27 : 0))+3),size=Math.ceil(extent*2*dpr);
         if(size>1024)return false;
         // Interleave expensive camera shading when the 30 Hz budget is missed.
@@ -6959,7 +6973,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           if(!arc._cpOriginalDraw){
             arc._cpOriginalDraw=arc.draw;
             arc.draw=function(ctx){
-              ctx.save();ctx.globalAlpha*=cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
+              ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.globalAlpha*=cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
               try{if(!cpOcean3DArc(chart,this,i,ctx))return cpPureWaterArc(chart,this,i,ctx);}finally{ctx.restore();}
             };
           }
