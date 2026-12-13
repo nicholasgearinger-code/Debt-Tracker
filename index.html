@@ -4460,6 +4460,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform float sampleWeight;
         uniform vec4 surfaceProfile[24];
         varying mediump vec3 energy;
+        varying mediump vec2 beamAxis;
         ${CP_OCEAN_VOLUME_GLSL}
         float fresnelT(vec3 I,vec3 N,float eta){
           float c=clamp(-dot(I,N),0.,1.);float s2=eta*eta*(1.-c*c);
@@ -4467,20 +4468,43 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float rs=(eta*c-t)/max(eta*c+t,.0001),rp=(c-eta*t)/max(c+eta*t,.0001);
           return 1.-.5*(rs*rs+rp*rp);
         }
-        // Intersect nested elliptical dielectric surfaces in a local radial
-        // section. Tangential displacement is retained along the ray.
-        float intersectEllipse(vec3 p,vec3 d,vec2 axes,vec2 radial){
+        // Match the visible .84-exponent superelliptic glass cross section.
+        const float bevelPower=2./.84;
+        float sectionField(vec2 q){return pow(abs(q.x),bevelPower)+pow(abs(q.y),bevelPower)-1.;}
+        float intersectSection(vec3 p,vec3 d,vec2 axes,vec2 radial){
           vec2 q=vec2(dot(p.xy,radial),p.z)/axes;
           vec2 v=vec2(dot(d.xy,radial),d.z)/axes;
-          float A=dot(v,v),B=dot(q,v),C=dot(q,q)-1.;
+          float A=dot(v,v);
+          if(A<.000001)return -1.;
+          // A circumscribed circle bounds the convex superellipse.
+          float B=dot(q,v),C=dot(q,q)-1.22;
           float disc=B*B-A*C;
-          if(disc<0.||A<.000001)return -1.;
-          float root=sqrt(max(0.,disc));
-          float nearT=(-B-root)/A,farT=(-B+root)/A;
-          return nearT>.0004?nearT:(farT>.0004?farT:-1.);
+          if(disc<0.)return -1.;
+          float root=sqrt(disc);
+          float lo=max(.0005,(-B-root)/A),hi=(-B+root)/A;
+          if(hi<=lo)return -1.;
+          // Convex minimization brackets both possible intersections.
+          float l=lo,h=hi;
+          for(int i=0;i<8;i++){
+            float m=(l+h)*.5;vec2 x=q+v*m;
+            float derivative=dot(sign(x)*pow(abs(x),vec2(bevelPower-1.)),v);
+            if(derivative<0.)l=m;else h=m;
+          }
+          float mid=(l+h)*.5;
+          if(sectionField(q+v*mid)>0.)return -1.;
+          bool inside=sectionField(q+v*lo)<=0.;
+          l=inside?mid:lo;h=inside?hi:mid;
+          for(int i=0;i<9;i++){
+            float m=(l+h)*.5;
+            bool inSection=sectionField(q+v*m)<=0.;
+            if(inSection==inside)l=m;else h=m;
+          }
+          return (l+h)*.5;
         }
-        vec3 ellipseNormal(vec3 p,vec2 axes,vec2 radial){
-          return normalize(vec3(radial*dot(p.xy,radial)/(axes.x*axes.x),p.z/(axes.y*axes.y)));
+        vec3 sectionNormal(vec3 p,vec2 axes,vec2 radial){
+          vec2 q=vec2(dot(p.xy,radial),p.z)/axes;
+          vec2 n=sign(q)*pow(abs(q),vec2(bevelPower-1.))/axes;
+          return normalize(vec3(radial*n.x,n.y));
         }
         // Sample the same horizontal surface and flow state as the visible volume.
         vec4 profileAt(float x){
@@ -4519,9 +4543,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec2 radial=vec2(cos(a),sin(a));
           vec2 outerAxes=vec2(1.,.76),innerAxes=vec2(.90,.66);
           float u=mix(-.92,.92,sampleUV.y);
-          float z=sqrt(max(.001,1.-u*u));
+          float z=pow(max(.001,1.-pow(abs(u),bevelPower)),1./bevelPower);
           vec3 p0=vec3(radial*u,outerAxes.y*z);
-          vec3 n0=ellipseNormal(p0,outerAxes,radial);
+          vec3 n0=sectionNormal(p0,outerAxes,radial);
           // Uniformly sample the emitter's tangent-plane rectangle. The
           // solid-angle Jacobian converts plane density to angular irradiance.
           vec3 axis=normalize(sourceAxis);
@@ -4533,16 +4557,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 incident=-normalize(lightVector);
           float solidAngleWeight=4.*sourceHalf.x*sourceHalf.y/pow(lengthSquared,1.5);
           float incidence=max(0.,-dot(incident,n0));
-          energy=vec3(0.);
+          energy=vec3(0.);beamAxis=vec2(1.,0.);
           gl_Position=vec4(3.,3.,0.,1.);
           gl_PointSize=clamp(tile.y,2.,8.);
           if(incidence<=0.)return;
           vec3 g=refract(incident,n0,1./1.46);
           if(dot(g,g)<.01)return;
-          float t1=intersectEllipse(p0,g,innerAxes,radial);
+          float t1=intersectSection(p0,g,innerAxes,radial);
           if(t1<0.)return;
           vec3 p1=p0+g*t1;
-          vec3 n1=ellipseNormal(p1,innerAxes,radial);
+          vec3 n1=sectionNormal(p1,innerAxes,radial);
           // The actual water path is measured below the animated free surface.
           // Air-filled regions use the air index and zero dye absorption.
           vec3 center=vec3(radial*radius/h,0.);
@@ -4551,7 +4575,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float medium=wetStart?1.333:1.;
           vec3 w=refract(g,n1,1.46/medium);
           if(dot(w,w)<.01)return;
-          float t2=intersectEllipse(p1+w*.001,w,innerAxes,radial)+.001;
+          float t2=intersectSection(p1+w*.001,w,innerAxes,radial)+.001;
           if(t2<=.001)return;
           // Resolve a crossing of the water/air interface before the rear wall.
           float waterLength=wetStart?t2:0.;
@@ -4586,19 +4610,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             if(dot(nextRay,nextRay)<.01)return;
             throughput*=fresnelT(w,freeNormal,medium/nextMedium);
             vec3 crossP=p1+w*crossing;
-            float rest=intersectEllipse(crossP+nextRay*.001,nextRay,innerAxes,radial)+.001;
+            float rest=intersectSection(crossP+nextRay*.001,nextRay,innerAxes,radial)+.001;
             if(rest<=.001)return;
             waterLength=wetStart?crossing:rest;
             p2=crossP+nextRay*rest;
             w=nextRay;medium=nextMedium;
           }
-          vec3 n2=ellipseNormal(p2,innerAxes,radial);
+          vec3 n2=sectionNormal(p2,innerAxes,radial);
           vec3 rear=refract(w,-n2,medium/1.46);
           if(dot(rear,rear)<.01)return;
-          float t3=intersectEllipse(p2,rear,outerAxes,radial);
+          float t3=intersectSection(p2,rear,outerAxes,radial);
           if(t3<0.)return;
           vec3 p3=p2+rear*t3;
-          vec3 n3=ellipseNormal(p3,outerAxes,radial);
+          vec3 n3=sectionNormal(p3,outerAxes,radial);
           vec3 outRay=refract(rear,-n3,1.46);
           if(dot(outRay,outRay)<.01||outRay.z>-.12)return;
           throughput*=fresnelT(w,-n2,medium/1.46)*fresnelT(rear,-n3,1.46);
@@ -4618,16 +4642,21 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           energy*=smoothstep(0.,h*.55,edge);
           // Keep only valid finite receiver hits; glass will occlude the covered ones.
           if(max(energy.r,max(energy.g,energy.b))<=0.)hit=vec2(tile.x*3.);
+          vec2 footprint=outRay.xy+radial*.15;
+          beamAxis=normalize(vec2(footprint.x,-footprint.y)+vec2(.0001,0.));
           gl_Position=vec4(hit.x/tile.x,-hit.y/tile.x,0.,1.);
           gl_PointSize=clamp(tile.y,2.,8.);
         }`;
       const fsSrc=`
         precision mediump float;
         varying mediump vec3 energy;
+        varying mediump vec2 beamAxis;
         void main(){
           vec2 p=gl_PointCoord*2.-1.;
-          float d=dot(p,p);
-          vec3 e=exp(-d*3.5)*(1.-smoothstep(.70,1.,d))*energy*.081;
+          vec2 axis=normalize(vec2(beamAxis.x,-beamAxis.y));
+          float along=dot(p,axis),across=dot(p,vec2(-axis.y,axis.x));
+          float d=along*along*2.4+across*across*8.5;
+          vec3 e=exp(-d)*(1.-smoothstep(.72,1.,dot(p,p)))*energy*.12;
           gl_FragColor=vec4(e,0.);
         }`;
       const quadVS='attribute vec2 aPosition;varying mediump vec2 uv;void main(){uv=aPosition*.5+.5;gl_Position=vec4(aPosition,0.,1.);}';
@@ -4650,12 +4679,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float weightSum=0.;
           for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){
             vec2 offset=vec2(float(i),float(j));
-            float weight=exp(-dot(offset,offset)*.42);
-            core+=texture2D(rays,uv+offset*texel*1.35).rgb*weight;
+            float weight=exp(-dot(offset,offset)*.85);
+            core+=texture2D(rays,uv+offset*texel*.85).rgb*weight;
             weightSum+=weight;
           }
           core/=weightSum;
-          vec3 irradiance=core*3.4;
+          vec3 irradiance=(core*.72+texture2D(rays,uv).rgb*.28)*3.8;
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -4723,7 +4752,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const {gl,caustics:c,canvas,buffer}=gpu;if(!c)return false;
       const {x,y,innerRadius:ri,outerRadius:ro}=arc,h=(ro-ri)*.5*scale,radius=(ro+ri)*.5*scale;
       try{
-        const n=Math.max(64,Math.ceil(size/2));
+        const n=Math.max(64,Math.ceil(size*.60));
         gl.activeTexture(gl.TEXTURE0);
         if(c.n!==n){
           gl.bindTexture(gl.TEXTURE_2D,c.tex);
@@ -4744,7 +4773,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.bindTexture(gl.TEXTURE_2D,null);gl.disable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.disableVertexAttribArray(gpu.position);gl.disableVertexAttribArray(gpu.meshPosition);gl.disableVertexAttribArray(gpu.meshNormal);
         gl.useProgram(c.trace);gl.bindBuffer(gl.ARRAY_BUFFER,c.samples);gl.enableVertexAttribArray(c.tracePos);gl.vertexAttribPointer(c.tracePos,4,gl.FLOAT,false,0,0);
-        gl.uniform4f(c.t.shape,radius,h,start,span);gl.uniform2f(c.t.tile,extent,6.5);gl.uniform2f(c.t.clock,time,motion?1:0);gl.uniform1f(c.t.level,level*scale);gl.uniform3f(c.t.dye,...rgb);gl.uniform4fv(c.t['surfaceProfile[0]'],profile);
+        gl.uniform4f(c.t.shape,radius,h,start,span);gl.uniform2f(c.t.tile,extent,7.0);gl.uniform2f(c.t.clock,time,motion?1:0);gl.uniform1f(c.t.level,level*scale);gl.uniform3f(c.t.dye,...rgb);gl.uniform4fv(c.t['surfaceProfile[0]'],profile);
         gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
         // Normalize sample density by chamber arc area so adaptive tessellation
         // does not arbitrarily change the energy deposited on the receiver.
