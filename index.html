@@ -3741,7 +3741,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.7.3 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.7.4 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -7735,6 +7735,102 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         return true;
       }catch(e){chart._cpLiveCausticBatchFailed=true;return false;}
     }
+    // Phase 26.7.4: static ray mesh, live surface uniforms, GPU ray landing
+    // and irradiance reconstruction. No per-ray JS work on the primary path.
+    function cpLiveCausticGPU(chart,arcs,ctx){
+      if(chart._cpRayGPUFailed)return null;
+      try{
+        let st=chart._cpRayGPU;
+        if(!st){
+          // Reuse the existing caustic context if one has already been created.
+          const canvas=chart._cpLiveCausticBatch?.canvas||document.createElement('canvas');
+          const gl=chart._cpLiveCausticBatch?.gl||canvas.getContext('webgl',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:true});
+          if(!gl||gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS)<64)throw Error('Ray GPU unavailable');
+          const compile=(type,src)=>{const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){const err=gl.getShaderInfoLog(sh);gl.deleteShader(sh);throw Error(err);}return sh;};
+          const vs=compile(gl.VERTEX_SHADER,`
+            precision highp float;
+            attribute vec4 sample;
+            uniform vec2 view,center;
+            uniform vec4 shape,tint;
+            uniform float level;
+            uniform vec3 emitter;
+            uniform vec2 profile[24];
+            varying mediump vec2 local;
+            varying mediump vec4 color;
+            vec2 at(float index){
+              vec2 v=vec2(0.);
+              for(int i=0;i<24;i++)v+=profile[i]*max(0.,1.-abs(index-float(i)));
+              return v;
+            }
+            vec3 land(float i){
+              vec2 v=at(i),l=at(max(0.,i-1.)),r=at(min(23.,i+1.));
+              float dx=2.*shape.x/23.;
+              float left=step(.5,l.y)*step(1.,i),right=step(.5,r.y)*step(i,22.);
+              float slope=((r.x-v.x)*right+(v.x-l.x)*left)*shape.y/(dx*max(1.,left+right));
+              vec2 n=normalize(vec2(-slope,1.)),incident=normalize(-emitter.xz);
+              float c=max(0.,-dot(incident,n));
+              vec2 ray=refract(incident,n,1./1.333);
+              float depth=shape.y*1.5;
+              float k=sqrt(max(0.,1.-(1.-c*c)/(1.333*1.333)));
+              float rs=(c-1.333*k)/max(.001,c+1.333*k),rp=(1.333*c-k)/max(.001,1.333*c+k);
+              return vec3(-shape.x+i*dx+depth*ray.x/max(.25,-ray.y),level+v.x*shape.y-emitter.y*depth*.65,(1.-.5*(rs*rs+rp*rp))*c*step(.5,v.y));
+            }
+            void main(){
+              float i=sample.x;
+              vec3 a=land(i),b=land(i+1.);
+              vec2 p=(a.xy+b.xy)*.5;
+              float angle=mod(atan(p.y,p.x)-shape.z+6.2831853,6.2831853);
+              float valid=step(.5,at(i).y)*step(.5,at(i+1.).y)*step(angle,shape.w);
+              float dx=2.*shape.x/23.;
+              float width=max(2.,min(dx*1.5,abs(b.x-a.x)+shape.y*.12));
+              float gain=min(2.,dx/max(width,1.));
+              vec2 extent=vec2(width,max(3.,shape.y*.36));
+              vec2 pos=center+p+sample.yz*extent*.5;
+              gl_Position=vec4(pos/view*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
+              local=sample.yz;
+              color=vec4(tint.rgb,min(.12,.045*gain*(a.z+b.z)*.5)*tint.a*valid);
+            }
+          `);
+          const fs=compile(gl.FRAGMENT_SHADER,`
+            precision mediump float;varying vec2 local;varying vec4 color;
+            void main(){float a=(1.-smoothstep(.35,1.,length(local)))*color.a;gl_FragColor=vec4(color.rgb*a,a);}
+          `);
+          const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);
+          if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+          const buffer=gl.createBuffer(),mesh=[],corners=[-1,-1,1,-1,-1,1,-1,1,1,-1,1,1];
+          for(let i=0;i<23;i++)for(let j=0;j<12;j+=2)mesh.push(i,corners[j],corners[j+1],0);
+          gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mesh),gl.STATIC_DRAW);
+          const loc={};for(const k of ['view','center','shape','tint','level','emitter','profile[0]'])loc[k]=gl.getUniformLocation(program,k);
+          st=chart._cpRayGPU={canvas,gl,program,buffer,loc,attribute:gl.getAttribLocation(program,'sample'),profile:new Float32Array(48)};
+        }
+        const {canvas,gl,program,buffer,loc,profile}=st;
+        if(gl.isContextLost())throw Error('Ray context lost');
+        const w=Math.max(1,Math.ceil(chart.width)),h=Math.max(1,Math.ceil(chart.height));
+        if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;
+        gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_COLOR);gl.useProgram(program);
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(st.attribute);gl.vertexAttribPointer(st.attribute,4,gl.FLOAT,false,0,0);
+        gl.uniform2f(loc.view,chart.width,chart.height);
+        const colors=chart.canvas.id==='debtChart'?CP_OCEAN_DEBT_COLORS:CP_OCEAN_BUDGET_COLORS;
+        const covered=new Set();
+        for(let i=0;i<arcs.length;i++){
+          const a=arcs[i],sim=a._cpNonlinearLiquid,g=a._cpGravity,half=(a.outerRadius-a.innerRadius)*.5,span=a.endAngle-a.startAngle;
+          if(!g||sim?.eta?.length!==24||!sim.active||half<=0||span<=0)continue;
+          let paired=false;
+          for(let j=0;j<24;j++){profile[j*2]=sim.eta[j];profile[j*2+1]=sim.active[j]?1:0;if(j&&sim.active[j]&&sim.active[j-1])paired=true;}
+          if(!paired)continue;
+          const v=parseInt(colors[i%colors.length].slice(1),16);
+          gl.uniform2f(loc.center,a.x,a.y);gl.uniform4f(loc.shape,a.outerRadius,half,a.startAngle,span);
+          gl.uniform1f(loc.level,g.level);gl.uniform2fv(loc['profile[0]'],profile);
+          gl.uniform4f(loc.tint,((v>>16)&255)/255,((v>>8)&255)/255,(v&255)/255,cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex));
+          for(const light of CP_OCEAN_AREA_LIGHTS){gl.uniform3fv(loc.emitter,light.axis);gl.drawArrays(gl.TRIANGLES,0,138);}
+          covered.add(i);
+        }
+        if(gl.getError()!==gl.NO_ERROR)throw Error('Ray GPU draw failed');
+        ctx.globalAlpha=1;ctx.drawImage(canvas,0,0,chart.width,chart.height);
+        return covered;
+      }catch(e){chart._cpRayGPUFailed=true;return null;}
+    }
     function cpCausticMotionPresent(chart,arcs,ctx,gpu){
       if((chart._cpOpticalQuality??1)!==0||cpWaterMotion.matches||chart._cpFocusFrame||chart._cpWaterGlintFrame)return;
       const now=chart._cpOpticalFrameTime??performance.now();
@@ -7743,7 +7839,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       ctx.save();
       try{
         ctx.globalCompositeOperation='screen';
+        const gpuCovered=chart._cpDedicatedLighting!==false?cpLiveCausticGPU(chart,arcs,ctx):null;
         for(let i=0;i<arcs.length;i++){
+          if(gpuCovered?.has(i)){generated++;continue;}
           const arc=arcs[i],l=arc._cpCausticLight;
           if(chart._cpDedicatedLighting!==false&&cpLiveCausticProject(chart,arc,i,ctx,chart._cpLiveCausticBatchFailed?null:points)){
             if(!chart._cpLiveCausticBatchFailed)batched.push(i);
@@ -7797,7 +7895,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         if(points.length&&!cpLiveCausticBatch(chart,points,ctx))for(const i of batched)cpLiveCausticProject(chart,arcs[i],i,ctx);
       }finally{ctx.restore();}
-      chart.canvas.dataset.causticMotion='generated '+generated+' · reprojected '+liveCount+' · '+(chart._cpLiveCausticBatchFailed?'canvas':'GPU batch');
+      chart.canvas.dataset.causticMotion='generated '+generated+' · reprojected '+liveCount+' · '+(!chart._cpRayGPUFailed&&chart._cpRayGPU?'GPU rays':chart._cpLiveCausticBatchFailed?'canvas':'GPU batch');
       cpProfileRate(chart,'caustic',liveCount);cpProfileRate(chart,'generatedCaustic',generated);
     }
     function cpOcean3DArc(chart,arc,index,ctx,projection=false){
