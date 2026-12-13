@@ -4453,7 +4453,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }else if(n.b>.95&&n.r<n.b*.60&&n.g>n.r*1.15){
           // Sapphire: stronger red absorption, luminous cyan in thinner paths.
           float aqua=smoothstep(.60,.94,n.g);
-          sigma=mix(vec3(2.45,.85,.19),vec3(1.92,.39,.12),aqua);
+          sigma=mix(vec3(2.45,.60,.24),vec3(1.92,.29,.16),aqua);
         }else if(n.b>.90&&n.r>.60){
           // Amethyst: green absorbs more strongly than red and blue.
           sigma=vec3(.64,1.35,.14);
@@ -4796,7 +4796,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         void main(){
           energy=vec3(0.);beamAxis=vec2(1.,0.);footprintShape=vec2(1.);
-          gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=6.;
+          gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=7.;
           vec2 uv=sampleUV.xy,hit;vec3 flux;
           if(!receiverRay(uv,hit,flux))return;
           float e=.004;
@@ -4818,8 +4818,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Equal-energy elliptical photon footprint: concentrated rays
             // form narrow ridges, spread rays form broader dimmer footprints.
             float pixels=tile.y;
-            float longPx=clamp(major*pixels,2.,8.);
-            float shortPx=clamp(minor*pixels,1.35,longPx);
+            float longPx=clamp(major*pixels,3.0,6.5);
+            float shortPx=clamp(minor*pixels,max(2.5,longPx*.48),longPx);
             gl_PointSize=longPx*2.;
             footprintShape=vec2(1.,longPx/shortPx);
             flux*=16./max(longPx*shortPx,2.);
@@ -4837,7 +4837,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec2 axis=normalize(vec2(beamAxis.x,-beamAxis.y));
           vec2 q=vec2(dot(p,axis),dot(p,vec2(-axis.y,axis.x)))*footprintShape;
           float d=dot(q,q);
-          gl_FragColor=vec4(energy*exp(-d*3.)*(1.-smoothstep(.65,1.,d))*.075,0.);
+          gl_FragColor=vec4(energy*exp(-d*2.1)*(1.-smoothstep(.65,1.,d))*.060,0.);
         }`;
       const fsSrc=`
         precision mediump float;
@@ -4873,8 +4873,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float weightSum=0.;
           for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){
             vec2 offset=vec2(float(i),float(j));
-            float weight=exp(-dot(offset,offset)*.85);
-            core+=texture2D(rays,uv+offset*texel*.70).rgb*weight;
+            float weight=exp(-dot(offset,offset)*.62);
+            core+=texture2D(rays,uv+offset*texel*1.25).rgb*weight;
             weightSum+=weight;
           }
           core/=weightSum;
@@ -4887,8 +4887,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float a=float(j)*1.5707963;
             skirt+=texture2D(rays,uv+vec2(cos(a),sin(a))*texel*3.).rgb*.25;
           }
-          float support=smoothstep(.012,.085,density);
-          vec3 irradiance=core*7.0*support+skirt*.42*smoothstep(.015,.09,max(skirt.r,max(skirt.g,skirt.b)));
+          // 19.7.4: extract coherent ridges from the reconstructed density
+          // rather than displaying individual elongated photon splats.
+          float broad=max(skirt.r,max(skirt.g,skirt.b));
+          float contrast=max(0.,density-broad*.72);
+          float ridge=smoothstep(.008,.075,contrast);
+          float support=smoothstep(.025,.13,density);
+          vec3 irradiance=core*(2.0+5.8*ridge)*support+skirt*.28*smoothstep(.035,.14,broad);
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -4936,7 +4941,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           shadowAlpha+=contactOpacity;
           vec3 shadowColor=shadowRGB/max(shadowAlpha,.0001);
           shadowAlpha=min(shadowAlpha,.24)*fade;
-          float causticAlpha=(1.-exp(-peak*1.8))*fade*mask;
+          float causticAlpha=(1.-exp(-peak*1.25))*fade*mask;
           // Composite contact shadows and projected light separately. Normal
           // alpha blending tinted photons onto the pale card made them darker.
           if(receiverMode<.5)gl_FragColor=vec4(shadowColor,shadowAlpha);
@@ -5030,7 +5035,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);
           }
         }
-        chart.canvas.dataset.externalCaustics=c.external?'jacobian-8192':'legacy';
+        chart.canvas.dataset.externalCaustics=c.external?'coherent-caustics-8192':'legacy';
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.useProgram(c.resolve);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(c.resolvePos);gl.vertexAttribPointer(c.resolvePos,2,gl.FLOAT,false,0,0);
         gl.bindTexture(gl.TEXTURE_2D,c.tex);gl.uniform1i(c.r.rays,0);gl.uniform2f(c.r.texel,1/n,1/n);gl.uniform3f(c.r.color,...rgb);
