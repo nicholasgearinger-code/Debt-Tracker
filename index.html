@@ -5243,6 +5243,85 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float cpSurfaceDepth(float d,float tilt,float bend,float phase,float amp){
             return tilt*d+bend*d*d+amp*(sin(phase+1.9*d)-sin(phase));
           }
+          // 19.4: bounded deterministic dielectric transport on the simulated
+          // free surface. Coordinates are local to the chamber cross section.
+          float cpTraceHeight(float x,float z,float clock,vec2 flow){
+            float a=x*2.35-clock*1.75,b=x*3.8+clock*1.12+.45*sin(a);
+            float phase=x*2.8-clock*1.36+.35*sin(a);
+            return uMotion*(.105*sin(a)+.047*sin(2.*a+.65)+.024*sin(b))
+              +(.39+uMotion*.105*sin(x*1.8-clock*1.25))*z
+              +(.055+.048*uMotion*cos(b))*z*z
+              +.080*uMotion*(sin(phase+1.9*z)-sin(phase))
+              +cpCapillary(x,z,clock,flow);
+          }
+          float cpTraceSigned(vec3 p,vec3 anchor,float offset,float clock,vec2 flow){
+            return p.y-anchor.y-cpTraceHeight(p.x+offset,p.z,clock,flow)
+              +cpTraceHeight(anchor.x+offset,anchor.z,clock,flow);
+          }
+          vec3 cpTraceNormal(vec3 p,float offset,float clock,vec2 flow){
+            float x=p.x+offset,z=p.z,e=.045;
+            float dx=(cpTraceHeight(x+e,z,clock,flow)-cpTraceHeight(x-e,z,clock,flow))/(2.*e);
+            float dz=(cpTraceHeight(x,z+e,clock,flow)-cpTraceHeight(x,z-e,clock,flow))/(2.*e);
+            return normalize(vec3(dx,-1.,dz));
+          }
+          float cpTraceSurface(vec3 p,vec3 d,float limit,vec3 anchor,float offset,float clock,vec2 flow){
+            float l=.004,prev=cpTraceSigned(p+d*l,anchor,offset,clock,flow);
+            for(int j=1;j<=5;j++){
+              float h=mix(.004,limit,float(j)/5.);
+              float v=cpTraceSigned(p+d*h,anchor,offset,clock,flow);
+              if(v*prev<0.){
+                for(int k=0;k<5;k++){
+                  float m=(l+h)*.5;
+                  float f=cpTraceSigned(p+d*m,anchor,offset,clock,flow);
+                  if(f*prev>0.)l=m;else h=m;
+                }
+                return (l+h)*.5;
+              }
+              l=h;prev=v;
+            }
+            return -1.;
+          }
+          vec3 cpTraceLiquid(vec3 p,vec3 d,vec3 anchor,float offset,float clock,vec2 flow,
+              vec2 innerAxes,vec2 outerAxes,vec2 radial,vec3 extinction,vec2 receiver,float halfW,
+              vec3 fallback){
+            vec3 result=vec3(0.),weight=vec3(1.);
+            bool wet=cpTraceSigned(p,anchor,offset,clock,flow)>0.;
+            for(int bounce=0;bounce<3;bounce++){
+              float wall=cpSectionHit(p+d*.003,d,innerAxes,radial,true)+.003;
+              if(wall<=.003){result+=weight*fallback;return result;}
+              float hit=cpTraceSurface(p,d,wall,anchor,offset,clock,flow);
+              bool surface=hit>.004&&hit<wall-.004;
+              float dist=surface?hit:wall;
+              if(wet)weight*=exp(-extinction*dist);
+              vec3 point=p+d*dist;
+              float index=wet?1.333:1.;
+              vec3 n=surface?cpTraceNormal(point,offset,clock,flow):cpSectionNormal(point,innerAxes,radial);
+              if(dot(n,d)>0.)n=-n;
+              float nextIndex=surface?(wet?1.:1.333):1.46;
+              float eta=index/nextIndex,F=cpDielectric(-dot(d,n),eta);
+              vec3 reflected=reflect(d,n),transmitted=refract(d,n,eta);
+              if(dot(transmitted,transmitted)<.001){p=point+reflected*.004;d=reflected;continue;}
+              if(surface){
+                result+=weight*F*environment(reflected)*.65;
+                weight*=1.-F;
+                wet=!wet;p=point+transmitted*.004;d=transmitted;
+              }else{
+                float shell=cpSectionHit(point+transmitted*.003,transmitted,outerAxes,radial,true)+.003;
+                vec3 outPoint=point+transmitted*max(0.,shell);
+                vec3 outN=cpSectionNormal(outPoint,outerAxes,radial);
+                if(dot(outN,transmitted)>0.)outN=-outN;
+                vec3 outside=refract(transmitted,outN,1.46);
+                float outerF=cpDielectric(-dot(transmitted,outN),1.46);
+                if(shell>.003&&dot(outside,outside)>.001){
+                  vec3 scene=cpReceiverSample(receiver+outPoint.xy*halfW,outside,halfW,environment(outside));
+                  result+=weight*(1.-F)*(1.-outerF)*scene;
+                  weight*=F+(1.-F)*outerF;
+                }
+                p=point+reflected*.004;d=reflected;
+              }
+            }
+            return result+weight*fallback*.65;
+          }
           void main(){
             vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y)-uSize*.5;
             float radius=uShape.x,halfW=uShape.y,start=uShape.z,span=uShape.w;
@@ -5735,6 +5814,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 air=mix(vec3(.94,.98,1.),environment(glassRay),.16);
             vec3 airExit=cpTransmit(glassRay,-exitN,1.46);
             air=mix(air,cpReceiverSample(p+entryShift*halfW,airExit,halfW,air),.85*uSceneReady);
+            // Dedicated GPU optical transport replaces the legacy body color
+            // where the camera ray has a valid cavity entry.
+            if(uGPUWaterReady>.5&&validPath){
+              vec3 traced=cpTraceLiquid(entryPoint+ray*.004,ray,surfaceAnchor,
+                localX-frontPoint.x,clock,circulation,innerAxes,outerAxes,radial,
+                extinction,p-frontPoint.xy*halfW,halfW,backdrop);
+              float confidence=smoothstep(.008,.11,shellHit)*smoothstep(.03,.22,thickness);
+              vec3 newWater=traced+inScatter+surfaceFocused*wet;
+              water=mix(water,newWater,.82*confidence);
+            }
             vec3 col=mix(air,water,wet);
             // Dielectric reflectance with a narrow polished softbox reflection.
             col=mix(col,environment(reflected),clamp(fresnel*(uMaterialMode>.5?.24:.78),0.,1.));
@@ -5970,7 +6059,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const liquidField=cpLiquidStep(arc,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,gap);
         const waterTexture=cpGPUWaterStep(gpu,arc,gravityKey,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves);
         gpu.currentWater=waterTexture;
-        chart.canvas.dataset.liquidEngine=waterTexture?'gpu-heightfield':(motion?'legacy-fallback':'reduced-motion');
+        chart.canvas.dataset.liquidEngine=waterTexture?'gpu-ray-transport':(motion?'legacy-fallback':'reduced-motion');
         gl.bindFramebuffer(gl.FRAMEBUFFER,useHDR?gpu.hdr.targets.scene.fb:null);gl.viewport(0,0,size,size);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,waterTexture||gpu.receiverTexture||null);gl.uniform1i(loc.uGPUWater,4);gl.uniform1f(loc.uGPUWaterReady,waterTexture?1:0);gl.activeTexture(gl.TEXTURE0);
         if(projection&&gpu.caustics){
