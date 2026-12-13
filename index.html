@@ -4030,6 +4030,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     // field is integrated on a fixed timestep; depth reconstruction is shared
     // by the analytic volume and the independent 3D surface mesh.
     const CP_LIQUID_N=24;
+    // Dimensionless capillary length and wetting contact angle (clean glass).
+    const CP_LIQUID_WETTING={length:.19,angle:Math.PI/6};
+    function cpLiquidMeniscus(distance,half){
+      const l=CP_LIQUID_WETTING.length;
+      return l*Math.cos(CP_LIQUID_WETTING.angle)*Math.exp(-Math.max(0,distance)/Math.max(half*l,.001));
+    }
     function cpLiquidStep(arc,radius,half,start,span,level,now,motion,impulses,gap){
       const N=CP_LIQUID_N,extent=radius+half;
       const key=[radius,half,start,span,level].map(v=>Math.round(v*100)).join(':');
@@ -4066,8 +4072,20 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           const l=i>0&&active[i-1]?eta[i-1]:eta[i],rr=i<N-1&&active[i+1]?eta[i+1]:eta[i];
           const lap=(l+rr-2*eta[i])/(dx*dx),grad=(rr-l)/(2*dx);
           const restoring=speed*speed*Math.max(.55,1.+eta[i]*.65)*lap;
+          // Capillary pressure is proportional to curvature; its gradient
+          // adds the dispersive fourth spatial derivative to gravity waves.
+          const curvatureAt=j=>{
+            if(j<0||j>=N||!active[j])return lap;
+            const a=j>0&&active[j-1]?eta[j-1]:eta[j];
+            const b=j<N-1&&active[j+1]?eta[j+1]:eta[j];
+            const g=(b-a)/(2*dx);
+            return (a+b-2*eta[j])/(dx*dx*Math.pow(1+g*g,1.5));
+          };
+          const capillary=-Math.min(.11,.12*dx*dx)*(curvatureAt(i-1)+curvatureAt(i+1)-2*curvatureAt(i))/(dx*dx);
+          const atWall=(i===0||!active[i-1]||i===N-1||!active[i+1]);
+          const contactDrag=atWall?.42:0;
           const forcing=.21*Math.sin(sim.clock*1.8+i*.68)+.09*Math.sin(sim.clock*2.9-i*1.12);
-          const acc=restoring-.7*eta[i]-.8*vel[i]-.35*grad*grad+forcing;
+          const acc=restoring+capillary-.7*eta[i]-(.8+contactDrag)*vel[i]-.35*grad*grad+forcing;
           vel[i]=Math.max(-1.4,Math.min(1.4,vel[i]+dt*acc));
           next[i]=Math.max(-.22,Math.min(.22,eta[i]+dt*vel[i]));
         }
@@ -4136,7 +4154,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           const ang=wrap(Math.atan2(y,x)-start),end=full?1000:(ang<=span?Math.min(ang,span-ang):-Math.min(ang-span,Math.PI*2-ang))*radius;
           const ex=Math.abs(Math.hypot(x,y)-radius)-half+corner,ey=corner-end;
           const sdf=Math.hypot(Math.max(ex,0),Math.max(ey,0))+Math.min(Math.max(ex,ey),0)-corner;
-          y-=half*.12*Math.exp(-Math.max(0,-sdf)/Math.max(half*.13,1));
+          // Use the same equilibrium wetting profile as the volume shader.
+          // The elliptical front/rear cavity also supports a contact meniscus.
+          const radialU=(Math.hypot(x,y)-radius)/Math.max(half,.001);
+          const depthLimit=.71*Math.sqrt(Math.max(0,1-radialU*radialU));
+          const depthDistance=Math.max(0,depthLimit-Math.abs(d))*half;
+          const wallDistance=Math.min(Math.max(0,-sdf),depthDistance);
+          y-=half*cpLiquidMeniscus(wallDistance,half);
           const k=(i*(nz+1)+j)*3;mesh.vertices[k]=x;mesh.vertices[k+1]=y;mesh.vertices[k+2]=z;
         }
       }
@@ -4912,7 +4936,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float ripple=.009*sin(localX*9.2-clock*3.1+.9*sin(phaseA));
             float fieldU=.5+.5*p.x/max(radius+halfW,1.);
             float smallWave=cpLiquidHeight(fieldU)+uMotion*(swell+ripple);
-            float wallRise=.12*exp(-max(0.,-sdf)/max(halfW*.13,1.));
+            float wallRise=.1645448*exp(-max(0.,-sdf)/max(halfW*.19,.001));
             float plane=(p.y-uGravityLevel)/max(halfW,1.)-wave*.55-smallWave+wallRise;
             // Clip the viewing ray through an inset liquid volume, not a flat wet mask.
             float cavity=clamp(-sdf/max(halfW*.075,1.),0.,1.);
@@ -4923,16 +4947,22 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float depthAmp=.037*uMotion;
             // Intersect the viewing ray against a genuinely depth-dependent height
             // field. Five bisection steps plus interpolation give smooth subpixel depth.
-            float frontPlane=plane-cpSurfaceDepth(chord,tilt,bend,depthPhase,depthAmp);
-            float backPlane=plane-cpSurfaceDepth(-chord,tilt,bend,depthPhase,depthAmp);
+            float wettingLimit=.71*sqrt(max(0.,1.-u*u));
+            float wallBase=wallRise;
+            // Front and rear wetting modifies the optical intersection itself.
+            float faceRise=.1645448*exp(-max(0.,wettingLimit-chord)/.19);
+            float extraRise=max(0.,faceRise-wallBase);
+            float frontPlane=plane+extraRise-cpSurfaceDepth(chord,tilt,bend,depthPhase,depthAmp);
+            float backPlane=plane+extraRise-cpSurfaceDepth(-chord,tilt,bend,depthPhase,depthAmp);
             float loD=-chord,hiD=chord;
             for(int iter=0;iter<5;iter++){
               float midD=(loD+hiD)*.5;
-              float level=cpSurfaceDepth(midD,tilt,bend,depthPhase,depthAmp);
+              float rise=max(0.,.1645448*exp(-max(0.,wettingLimit-abs(midD))/.19)-wallBase);
+              float level=cpSurfaceDepth(midD,tilt,bend,depthPhase,depthAmp)-rise;
               if(plane>level)loD=midD;else hiD=midD;
             }
-            float hLo=cpSurfaceDepth(loD,tilt,bend,depthPhase,depthAmp);
-            float hHi=cpSurfaceDepth(hiD,tilt,bend,depthPhase,depthAmp);
+            float hLo=cpSurfaceDepth(loD,tilt,bend,depthPhase,depthAmp)-max(0.,.1645448*exp(-max(0.,wettingLimit-abs(loD))/.19)-wallBase);
+            float hHi=cpSurfaceDepth(hiD,tilt,bend,depthPhase,depthAmp)-max(0.,.1645448*exp(-max(0.,wettingLimit-abs(hiD))/.19)-wallBase);
             float cut=mix(loD,hiD,clamp((plane-hLo)/max(hHi-hLo,.00001),0.,1.));
             if(frontPlane>=0.)cut=chord;
             if(backPlane<=0.)cut=-chord;
@@ -4940,7 +4970,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float wet=smoothstep(0.,.12,thickness)*cavity;
             float surfaceBand=smoothstep(-.025,.035,backPlane)*(1.-smoothstep(-.035,.025,frontPlane))*cavity;
             float waveSlope=uMotion*(.082*cos(phaseA)+.075*cos(2.*phaseA+.65)+.068*cos(phaseB)+.083*cos(localX*9.2-clock*3.1+.9*sin(phaseA)))+(cpLiquidHeight(fieldU+.012)-cpLiquidHeight(fieldU-.012))/.024*halfW/max(2.*(radius+halfW),1.);
-            float dz=tilt+2.*bend*cut+1.9*depthAmp*cos(depthPhase+1.9*cut);
+            float wettingSlope=.1645448/.19*exp(-max(0.,wettingLimit-abs(cut))/.19)*sign(cut)*step(abs(cut),wettingLimit)*step(wallBase,.1645448*exp(-max(0.,wettingLimit-abs(cut))/.19));
+            float dz=tilt+2.*bend*cut+1.9*depthAmp*cos(depthPhase+1.9*cut)-wettingSlope;
             float dx=waveSlope+slope*.06+2.8*depthAmp*(cos(depthPhase+1.9*cut)-cos(depthPhase));
             float curvature=2.*bend-3.61*depthAmp*sin(depthPhase+1.9*cut);
             vec3 surfaceNormal=normalize(vec3(-dx,-1.,dz));
