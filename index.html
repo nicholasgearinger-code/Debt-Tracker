@@ -5130,8 +5130,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 shadowColor=shadowRGB/max(shadowAlpha,.0001);
           shadowAlpha=min(shadowAlpha,.24)*fade;
           // Soft exposure roll-off and radial falloff prevent a rectangular white receiver wash.
-          float spill=1.-smoothstep(h*.30,h*2.15,outward);
-          float causticAlpha=(1.-exp(-peak*.72))*fade*mask*spill*.62;
+          float spill=1.-smoothstep(h*.38,h*2.15,outward);
+          float focusWeight=.30+.70*max(ridge,localPeak);
+          float causticAlpha=(1.-exp(-peak*.85))*fade*mask*spill*.66*focusWeight;
           // Composite contact shadows and projected light separately. Normal
           // alpha blending tinted photons onto the pale card made them darker.
           if(receiverMode<.5)gl_FragColor=vec4(shadowColor,shadowAlpha);
@@ -5514,8 +5515,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             if(uSceneReady<.5)return vec3(0.);
             vec2 dims=max(uReceiverBounds.zw-uReceiverBounds.xy,vec2(1.));
             vec3 bounced=vec3(0.);float weights=0.;
+            float directions=uOpticalQuality<.5?4.:8.;
             for(int j=0;j<8;j++){
-              float a=float(j)*.78539816;
+              if(float(j)>=directions)break;
+              float a=float(j)*6.2831853/directions+.392699;
               vec2 v=vec2(cos(a),sin(a));
               vec3 direction=normalize(vec3(v*.85,-.7));
               float w=.15+.85*max(0.,dot(normal,direction));
@@ -5817,8 +5820,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float rim=.72*pow(kb,42.)+.28*pow(kb,12.);
             float strip=.72*pow(kc,55.)+.28*pow(kc,16.);
             float rear=.72*pow(ke,34.)+.28*pow(ke,10.);
-            return vec3(1.,.97,.91)*key*4.2+vec3(.65,.92,1.)*rim*5.2+
-                   vec3(.80,.97,1.)*strip*6.2+vec3(.75,.92,1.)*rear*3.6;
+            return vec3(1.,.97,.91)*key*4.5+vec3(.78,.94,1.)*rim*3.9+
+                   vec3(.88,.97,1.)*strip*4.4+vec3(.82,.93,1.)*rear*3.2;
           }
           vec3 cpReflectedStudio(vec3 point,vec3 direction,bool wet,vec2 innerAxes,
               vec2 outerAxes,vec2 radial,vec3 extinction){
@@ -6337,10 +6340,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 redExit=cpTransmit(rearGlassRay,-outerExitN,1.452);
             vec3 blueExit=cpTransmit(rearGlassRay,-outerExitN,1.468);
             vec2 receiverOrigin=p+opticalShift*halfW;
-            vec3 redScene=cpReceiverSample(receiverOrigin,redExit,halfW,environment(redExit));
             vec3 greenScene=cpReceiverSample(receiverOrigin,exitRay,halfW,environment(exitRay));
-            vec3 blueScene=cpReceiverSample(receiverOrigin,blueExit,halfW,environment(blueExit));
-            vec3 dispersed=vec3(redScene.r,greenScene.g,blueScene.b);
+            vec3 dispersed=greenScene;
+            // Water/glass dispersion is small; preserve the central transmitted
+            // ray at native resolution and reserve spectral tracing for higher tiers.
+            if(uOpticalQuality>=1.){
+              vec3 redScene=cpReceiverSample(receiverOrigin,redExit,halfW,environment(redExit));
+              vec3 blueScene=cpReceiverSample(receiverOrigin,blueExit,halfW,environment(blueExit));
+              dispersed=vec3(redScene.r,greenScene.g,blueScene.b);
+            }
             // Finite angular aperture around the critical angle. Avoid switching
             // abruptly from the bright receiver to an unrelated dark environment.
             float criticalMargin=1.-1.46*1.46*(1.-pow(clamp(abs(dot(rearGlassRay,outerExitN)),0.,1.),2.));
@@ -6600,7 +6608,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             vec3 col=mix(air,water,wet);
             vec3 indirect=cpIndirectReceiver(p,normal,halfW);
-            col+=indirect*(.10+.22*fresnel)+indirect*exp(-extinction*thickness*.42)*wet*.18;
+            col+=indirect*(.14+.27*fresnel)+indirect*exp(-extinction*thickness*.42)*wet*.24;
             // High-density folds retain their narrow luminous core after the body blend.
             col+=surfaceFocused*smoothstep(1.2,4.2,internalPeak)*wet*.32;
             // Keep the specular contribution separate from the legacy/new
@@ -6620,7 +6628,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float studioGate=smoothstep(.05,.85,-radial.y);
             col+=vec3(.94,.98,1.)*studioBand*studioGate*(.08+.25*fresnel);
             // Favor finite rectangular source reflections over independent point highlights.
-            col+=vec3(.87,.97,1.)*(spec*.24+spec2*.20+cpOceanStudioLight(reflected)*.49);
+            float studioResponse=cpOceanStudioLight(reflected);
+            col+=vec3(.87,.97,1.)*(spec*.20+spec2*.16+studioResponse*.38);
             float rim=exp(-pow(abs((abs(u)-.975)*42.),2.));
             float glassWidth=max(1.7,halfW*.15);
             float shellEdge=exp(-pow(abs((sdf+.65)/max(1.05,halfW*.038)),2.));
@@ -6650,8 +6659,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float glintCore=pow(.5+.5*sin(angle*5.3+clock*.28),70.);
             // High-energy highlights are tracked independently from the base color.
             float linkedGlint=cpLensGlint(angle,start,span,radius,halfW,clock);
-            float glintEnergy=foldLight*.12*cpOceanStudioLight(reflected);
-            glintEnergy+=cpOceanStudioLight(reflected)*fresnel*(shellEdge*.65+shellInner*.45);
+            float glintEnergy=foldLight*.12*studioResponse;
+            glintEnergy+=studioResponse*fresnel*(shellEdge*.65+shellInner*.45);
             float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*1.45+meniscus*(.45+.55*crestSpark)*1.35;
             // Resolve a second, water-side curved reflection from a rolling
             // submerged interface normal. This is a studio-light approximation,
@@ -6744,7 +6753,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               bubbleRadiance+=vec3(.72,.94,1.)*bubbleRim*.48+cpVisibleReflection(rr)*F*.62;
               col=mix(col,bubbleRadiance,mask);
             }
-            float alpha=mix(.018,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.24+fresnel*.24+meniscus*.30+spec*.26+bubble*.17+shellEdge*.42+shellInner*.18+cpOceanStudioLight(reflected)*.35;
+            float alpha=mix(.018,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.24+fresnel*.24+meniscus*.30+spec*.26+bubble*.17+shellEdge*.42+shellInner*.18+studioResponse*.35;
             // Highlight-only shoulder: retain the existing liquid colors below .78,
             // compress excess radiance smoothly and desaturate only very bright peaks.
             float peak=max(col.r,max(col.g,col.b));
