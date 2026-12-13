@@ -5184,9 +5184,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(atlas.n!==n){
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,null);atlas.n=n;
+          const hf=gl.getExtension('OES_texture_half_float');
+          const useFloat=!!(c.receiverHDR&&hf);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,useFloat?hf.HALF_FLOAT_OES:gl.UNSIGNED_BYTE,null);atlas.n=n;atlas.hdr=useFloat;
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER,c.insideFB);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,atlas.tex,0);
+        if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE&&atlas.hdr){
+          gl.bindTexture(gl.TEXTURE_2D,atlas.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,null);atlas.hdr=false;
+        }
         if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE){
           gl.viewport(0,0,n,n);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(c.trace);
           gl.bindBuffer(gl.ARRAY_BUFFER,c.samples);gl.enableVertexAttribArray(c.tracePos);gl.vertexAttribPointer(c.tracePos,4,gl.FLOAT,false,0,0);
@@ -5198,6 +5203,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
           gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);
           atlas.extent=extent;atlas.ready=true;atlas.frame=chart._cpOpticalFrameId;
+          chart.canvas.dataset.lightTransport=atlas.hdr?'hdr-photon-merge':'rgba8-photon-merge';
         }else atlas.ready=false;
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);
         return true;
@@ -5820,6 +5826,18 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // a calibrated approximation rather than absolute radiometry.
             return direct*.72+albedo*indirect*.28;
           }
+          // 21.3: photon merging at camera-path volume vertices.
+          // Forward deposits are a projected irradiance cache, not full 3D vertices.
+          vec3 cpMergePhoton(vec2 world){
+            if(uPhotonReady<.5)return vec3(0.);
+            vec2 uv=vec2(.5+world.x/(2.*uPhotonExtent),.5-world.y/(2.*uPhotonExtent));
+            if(min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))<0.)return vec3(0.);
+            vec2 e=vec2(uPhotonTexel*1.8,0.);
+            vec3 c=texture2D(uPhotonAtlas,uv).rgb*.40;
+            c+=(texture2D(uPhotonAtlas,uv+e).rgb+texture2D(uPhotonAtlas,uv-e).rgb+
+                texture2D(uPhotonAtlas,uv+e.yx).rgb+texture2D(uPhotonAtlas,uv-e.yx).rgb)*.15;
+            return c;
+          }
           vec3 cpTraceLiquid(vec3 p,vec3 d,vec3 anchor,float offset,float clock,vec2 flow,
               vec2 innerAxes,vec2 outerAxes,vec2 radial,vec3 extinction,vec2 receiver,float halfW,
               vec3 fallback){
@@ -5850,7 +5868,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                     nextIndex=wet?1.:1.333;
                   }
                 }
-                if(wet)weight*=exp(-extinction*dist);
+                if(wet){
+                  // Merge light subpaths at two interior points of each camera
+                  // segment. Beer-Lambert transmittance weights the connection.
+                  vec3 merged=vec3(0.);
+                  for(int m=0;m<2;m++){
+                    float l=dist*(float(m)+.5)/2.;
+                    vec3 v=pos+dir*l;
+                    vec3 flux=cpMergePhoton(receiver+v.xy*halfW);
+                    merged+=flux*exp(-extinction*l)*dist*.5;
+                  }
+                  result+=weight*merged*cpLiquidScatter()*.85;
+                  weight*=exp(-extinction*dist);
+                }
                 vec3 point=pos+dir*dist;
                 if(dot(n,dir)>0.)n=-n;
                 float eta=medium/nextIndex;
@@ -6446,7 +6476,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 float gate=smoothstep(.065,.24,density);
                 integrated+=photons*gate*exp(-extinction*thickness*f)/3.;
               }
-              water+=integrated*.75*wet;
+              // Avoid adding the same forward cache twice when camera paths merge it.
+              water+=integrated*(uGPUWaterReady>.5&&validPath?.18:.75)*wet;
             }
             // Evaluate the reflected water-side path at the actual crest.
             if(uGPUWaterReady>.5&&surfaceBand>.002){
