@@ -3716,8 +3716,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             chart._cpDrawMs=(chart._cpDrawMs??elapsed)*.85+elapsed*.15;
             chart._cpDrawCount=(chart._cpDrawCount||0)+1;
             if(chart._cpDrawCount%12===0){const q=chart._cpOpticalQuality??1;
-              if(chart._cpDrawMs>28||(chart._cpFrameInterval??0)>48)chart._cpOpticalQuality=Math.max(0,q-1);
-              else if(chart._cpDrawMs<12&&(chart._cpFrameInterval??100)<36)chart._cpOpticalQuality=Math.min(3,q+1);
+              if(chart._cpDrawMs>28||(chart._cpFrameInterval??0)>40){
+                chart._cpOpticalQuality=Math.max(0,q-1);chart._cpQualityHeadroom=0;
+              }else if(chart._cpDrawMs<12&&(chart._cpFrameInterval??100)<34){
+                chart._cpQualityHeadroom=(chart._cpQualityHeadroom||0)+1;
+                // Require sustained headroom before increasing the workload.
+                if(chart._cpQualityHeadroom>=8){chart._cpOpticalQuality=Math.min(3,q+1);chart._cpQualityHeadroom=0;}
+              }else chart._cpQualityHeadroom=0;
             }
             chart.canvas.dataset.opticalQuality=String(chart._cpOpticalQuality);
             chart.canvas.dataset.drawMs=chart._cpDrawMs.toFixed(1);
@@ -6973,7 +6978,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           let cache=chart._cpReceiverCache;
           if(!cache||cache.owner!==gpu){cache=chart._cpReceiverCache={owner:gpu,canvas:document.createElement('canvas'),valid:false};}
           const interval=[600,200,0,0][quality];
-          if(!cache.valid||cache.key!==key||chart._cpOpticalFrameTime-cache.time>=interval){
+          const age=chart._cpOpticalFrameTime-cache.time;
+          // A scheduled receiver refresh is expensive. On mobile, prefer a
+          // camera-reuse frame and defer briefly if recent frames are over budget.
+          const stable=cache.valid&&cache.key===key;
+          const busy=quality===0&&chart._cpCameraInterleave&&
+            ((chart._cpDrawMs??0)>24||(chart._cpFrameInterval??0)>35);
+          const refresh=!stable||(age>=interval&&(!busy||age>=interval+400));
+          if(refresh){
             cache.valid=false;
             ctx.save();
             try{
@@ -6986,7 +6998,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // only on lighting updates; intermediate frames replay it.
             const c=cache.canvas;
             if(c.width!==chart.canvas.width||c.height!==chart.canvas.height){c.width=chart.canvas.width;c.height=chart.canvas.height;}
-            const cc=c.getContext('2d');cc.clearRect(0,0,c.width,c.height);cc.drawImage(chart.canvas,0,0);
+            const cc=c.getContext('2d');cc.globalCompositeOperation='copy';cc.drawImage(chart.canvas,0,0);
             cache.key=key;cache.time=chart._cpOpticalFrameTime;cache.valid=true;
             cpOceanCaptureReceiver(chart,gpu);
           }else{
