@@ -6012,7 +6012,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float roundness=min(halfW*.48,span*radius*.20);
             vec2 edge=vec2(abs(q)-halfW+roundness,roundness-endDist);
             float sdf=length(max(edge,0.))+min(max(edge.x,edge.y),0.)-roundness;
-            float coverage=1.-smoothstep(-.95,.95,sdf);
+            float coverage=1.-smoothstep(-1.15,1.15,sdf);
             if(uProjectionPass>.5){
               // Connected contact illumination, with sparse crossed caustic rays.
               float reach=max(halfW*1.28,2.);
@@ -6607,10 +6607,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=vec3(.94,.98,1.)*studioBand*studioGate*(.08+.25*fresnel);
             // Favor finite rectangular source reflections over independent point highlights.
             col+=vec3(.87,.97,1.)*(spec*.24+spec2*.20+cpOceanStudioLight(reflected)*.49);
-            float rim=exp(-pow(abs((abs(u)-.975)*65.),2.));
-            float glassWidth=max(2.1,halfW*.185);
-            float shellEdge=exp(-pow(abs((sdf+.48)/max(.72,halfW*.029)),2.));
-            float shellInner=exp(-pow(abs((sdf+glassWidth)/max(.72,halfW*.032)),2.));
+            float rim=exp(-pow(abs((abs(u)-.975)*42.),2.));
+            float glassWidth=max(1.7,halfW*.15);
+            float shellEdge=exp(-pow(abs((sdf+.65)/max(1.05,halfW*.038)),2.));
+            float shellInner=exp(-pow(abs((sdf+glassWidth)/max(1.05,halfW*.045)),2.));
             float bevelBody=exp(-pow(abs((sdf+glassWidth*.50)/max(glassWidth*.47,1.)),2.));
             float bevelLight=.30+.70*pow(.5+.5*cos(angle+2.1),2.);
             float meniscus=exp(-frontPlane*frontPlane*1050.)*cavity;
@@ -6619,15 +6619,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float surfaceLight=pow(max(0.,dot(waterNormal,normalize(vec3(-.28,-.48,.84)))),24.);
             col+=mix(base,vec3(.65,.85,1.),.25)*meniscus*(.12+.38*surfaceLight);
             float crestSpark=pow(clamp(.5+.5*cos(phaseA+.6*sin(phaseB)),0.,1.),5.);
-            col+=vec3(.76,.94,1.)*rim*.42+mix(brightTint,vec3(.92,1.,1.),.78)*meniscus*(.34+.66*crestSpark);
+            col+=vec3(.76,.94,1.)*rim*.18+mix(brightTint,vec3(.92,1.,1.),.78)*meniscus*(.27+.48*crestSpark);
             col+=vec3(.85,.97,1.)*surfaceBand*surfaceGlint*.20;
             col+=mix(brightTint,vec3(.95,1.,1.),.68)*(waveLip*.16+rearMeniscus*(.17+.34*crestSpark));
             col+=vec3(.72,.93,1.)*surfaceBand*.075;
             float glassSeam=exp(-pow(abs((sdf+glassWidth*.58)/.85),2.));
             col=mix(col,mix(base,vec3(.84,.97,1.),.55),bevelBody*(.12+.14*wet));
-            col=mix(col,vec3(.96,.99,1.),shellEdge*(.78+.22*bevelLight));
-            col=mix(col,mix(base*.40,vec3(.08,.20,.36),.22),glassSeam*(.34+.34*fresnel));
-            col=mix(col,mix(brightTint,vec3(1.),.86),shellInner*(.75+.25*bevelLight));
+            col=mix(col,vec3(.96,.99,1.),shellEdge*(.20+.48*bevelLight));
+            col=mix(col,mix(base*.55,vec3(.12,.27,.40),.22),glassSeam*(.12+.18*fresnel));
+            col=mix(col,mix(brightTint,vec3(1.),.70),shellInner*(.12+.38*bevelLight));
             float glintGate=pow(.5+.5*sin(angle*5.3+clock*.28),22.);
             float glintCore=pow(.5+.5*sin(angle*5.3+clock*.28),70.);
             // High-energy highlights are tracked independently from the base color.
@@ -6654,7 +6654,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float broadFold=exp(-foldDistance*foldDistance*45.)*foldGate;
             float highlightBloom=surfaceBand*surfaceGlint*.045;
             col+=mix(brightTint,vec3(.94,.99,1.),.62)*highlightBloom;
-            col+=vec3(.94,.99,1.)*peakEnergy;
+            col+=vec3(.94,.99,1.)*(peakEnergy/(1.+peakEnergy*.65));
             // 17.5: intersect the nearest submerged air sphere with the
             // refracted viewing ray, then trace both dielectric interfaces.
             vec2 fluidUV=p/max(halfW,1.);
@@ -6726,16 +6726,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               bubbleRadiance+=vec3(.72,.94,1.)*bubbleRim*.48+cpVisibleReflection(rr)*F*.62;
               col=mix(col,bubbleRadiance,mask);
             }
-            float alpha=mix(.018,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.44+fresnel*.20+meniscus*.38+spec*.26+bubble*.17+shellEdge*.65+shellInner*.30+cpOceanStudioLight(reflected)*.35;
+            float alpha=mix(.018,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.24+fresnel*.24+meniscus*.30+spec*.26+bubble*.17+shellEdge*.42+shellInner*.18+cpOceanStudioLight(reflected)*.35;
             // Highlight-only shoulder: retain the existing liquid colors below .78,
             // compress excess radiance smoothly and desaturate only very bright peaks.
             float peak=max(col.r,max(col.g,col.b));
             float shoulder=max(0.,peak-.78);
             // Preserve the saturated transmission channels; compress only their excess.
-            vec3 mapped=clamp(col,0.,1.);
+            vec3 mapped=clamp(col/(1.+shoulder*.38),0.,1.);
             float whiteMix=clamp((peak-1.)*.18,0.,.22)*clamp(peakEnergy+bubbleHighlight,0.,1.);
             mapped=mix(mapped,vec3(1.),whiteMix);
-            gl_FragColor=cpMaterialOutput(col,coverage*min(.99,alpha)*uFill);
+            gl_FragColor=cpMaterialOutput(uHDR>.5?col:mapped,coverage*min(.99,alpha)*uFill);
           }
         `;
         function shader(type,source){
