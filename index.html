@@ -4117,9 +4117,22 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const i=Math.min(CP_LIQUID_N-2,Math.floor(q)),t=q-i;
       return field[i]*(1-t)+field[i+1]*t;
     }
+    // Dimensionless gravity-capillary dispersion: omega² = g*k + sigma*k³.
+    // Flow transport advects phase; viscosity attenuates short wavelengths.
+    function cpLiquidCapillary(x,z,t,transport,velocity,motion){
+      if(!motion)return 0;
+      let h=0;
+      for(let i=0;i<3;i++){
+        const k=6.2+i*3.1,kz=(i===1?-1:1)*(2.1+i*.65);
+        const K=Math.hypot(k,kz),omega=Math.sqrt(2.4*K+.045*K*K*K);
+        const amplitude=.022/(1+i*.85)*Math.exp(-.006*K*K)*(1+.35*Math.min(1,Math.abs(velocity)));
+        h+=amplitude*Math.sin(k*(x-transport*.42)+kz*z-omega*t+i*2.17);
+      }
+      return h;
+    }
     function cpOceanLiquidSurface(arc,radius,half,start,span,state){
       const {time,motion,waves,waveScale,level,field}=state,full=span>=Math.PI*2-.001;
-      const nx=Math.max(24,Math.min(64,Math.ceil((radius+half)*.48))),nz=12;
+      const nx=Math.max(48,Math.min(112,Math.ceil((radius+half)*.85))),nz=20;
       const key=nx+':'+nz;
       let mesh=arc._cpLiquidSurface;
       if(!mesh||mesh.key!==key){
@@ -4151,7 +4164,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       for(let i=0;i<=nx;i++){
         const x=-(radius+half)+i*dxStep,lx=x/Math.max(half,1);
         const phaseA=lx*2.35-clock*1.75,phaseB=lx*3.8+clock*1.12+.45*Math.sin(phaseA);
-        const small=cpLiquidSample(field,i/nx)+motion*(.035*Math.sin(phaseA)+.016*Math.sin(2*phaseA+.65)+.018*Math.sin(phaseB)+.009*Math.sin(lx*9.2-clock*3.1+.9*Math.sin(phaseA)));
+        const flow=arc._cpNonlinearLiquid;
+        const transport=cpLiquidSample(flow?.transport,i/nx),velocity=cpLiquidSample(flow?.flux,i/nx);
+        const small=cpLiquidSample(field,i/nx)+motion*(.035*Math.sin(phaseA)+.016*Math.sin(2*phaseA+.65)+.018*Math.sin(phaseB));
         let theta=wrap(Math.atan2(level,x)-start);
         if(!full&&theta>span)theta=theta-span<Math.PI*2-theta?span:0;
         const wave=modal(theta),ds=.018;
@@ -4160,7 +4175,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const bend=.055+.022*motion*Math.cos(phaseB),phase=lx*2.8-clock*1.36+.35*Math.sin(phaseA),amp=.037*motion;
         for(let j=0;j<=nz;j++){
           const z=-half*.73+j*dzStep,d=z/half;
-          let y=level+half*(wave*.55+small+tilt*d+bend*d*d+amp*(Math.sin(phase+1.9*d)-Math.sin(phase)));
+          let y=level+half*(wave*.55+small+tilt*d+bend*d*d+amp*(Math.sin(phase+1.9*d)-Math.sin(phase))+cpLiquidCapillary(lx,d,clock,transport,velocity,motion));
           const ang=wrap(Math.atan2(y,x)-start),end=full?1000:(ang<=span?Math.min(ang,span-ang):-Math.min(ang-span,Math.PI*2-ang))*radius;
           const ex=Math.abs(Math.hypot(x,y)-radius)-half+corner,ey=corner-end;
           const sdf=Math.hypot(Math.max(ex,0),Math.max(ey,0))+Math.min(Math.max(ex,ey),0)-corner;
@@ -4787,6 +4802,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             return clamp(result*clamp(focus,.7,1.6)*clamp(curvature,.7,1.5),0.,1.);
           }
+          float cpCapillary(float x,float z,float t,vec2 flow){
+            float h=0.;
+            for(int i=0;i<3;i++){
+              float j=float(i),k=6.2+j*3.1,kz=(i==1?-1.:1.)*(2.1+j*.65);
+              float K=length(vec2(k,kz)),omega=sqrt(2.4*K+.045*K*K*K);
+              float amplitude=.022/(1.+j*.85)*exp(-.006*K*K)*(1.+.35*min(1.,abs(flow.x)));
+              h+=amplitude*sin(k*(x-flow.y*.42)+kz*z-omega*t+j*2.17);
+            }
+            return h*uMotion;
+          }
           float cpSurfaceDepth(float d,float tilt,float bend,float phase,float amp){
             return tilt*d+bend*d*d+amp*(sin(phase+1.9*d)-sin(phase));
           }
@@ -4949,10 +4974,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float phaseA=localX*2.35-clock*1.75;
             float phaseB=localX*3.8+clock*1.12+.45*sin(phaseA);
             float swell=.035*sin(phaseA)+.016*sin(2.*phaseA+.65)+.018*sin(phaseB);
-            float ripple=.009*sin(localX*9.2-clock*3.1+.9*sin(phaseA));
+            float ripple=0.;
             float fieldU=.5+.5*p.x/max(radius+halfW,1.);
-            float smallWave=cpLiquidHeight(fieldU)+uMotion*(swell+ripple);
             vec2 circulation=cpLiquidFlow(fieldU);
+            float smallWave=cpLiquidHeight(fieldU)+uMotion*swell;
             float wallRise=.1645448*exp(-max(0.,-sdf)/max(halfW*.19,.001));
             float plane=(p.y-uGravityLevel)/max(halfW,1.)-wave*.55-smallWave+wallRise;
             // Clip the viewing ray through an inset liquid volume, not a flat wet mask.
@@ -4969,28 +4994,32 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Front and rear wetting modifies the optical intersection itself.
             float faceRise=.1645448*exp(-max(0.,wettingLimit-chord)/.19);
             float extraRise=max(0.,faceRise-wallBase);
-            float frontPlane=plane+extraRise-cpSurfaceDepth(chord,tilt,bend,depthPhase,depthAmp);
-            float backPlane=plane+extraRise-cpSurfaceDepth(-chord,tilt,bend,depthPhase,depthAmp);
+            float frontPlane=plane+extraRise-(cpSurfaceDepth(chord,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,chord,clock,circulation));
+            float backPlane=plane+extraRise-(cpSurfaceDepth(-chord,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,-chord,clock,circulation));
             float loD=-chord,hiD=chord;
             for(int iter=0;iter<5;iter++){
               float midD=(loD+hiD)*.5;
               float rise=max(0.,.1645448*exp(-max(0.,wettingLimit-abs(midD))/.19)-wallBase);
-              float level=cpSurfaceDepth(midD,tilt,bend,depthPhase,depthAmp)-rise;
+              float level=(cpSurfaceDepth(midD,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,midD,clock,circulation))-rise;
               if(plane>level)loD=midD;else hiD=midD;
             }
-            float hLo=cpSurfaceDepth(loD,tilt,bend,depthPhase,depthAmp)-max(0.,.1645448*exp(-max(0.,wettingLimit-abs(loD))/.19)-wallBase);
-            float hHi=cpSurfaceDepth(hiD,tilt,bend,depthPhase,depthAmp)-max(0.,.1645448*exp(-max(0.,wettingLimit-abs(hiD))/.19)-wallBase);
+            float hLo=(cpSurfaceDepth(loD,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,loD,clock,circulation))-max(0.,.1645448*exp(-max(0.,wettingLimit-abs(loD))/.19)-wallBase);
+            float hHi=(cpSurfaceDepth(hiD,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,hiD,clock,circulation))-max(0.,.1645448*exp(-max(0.,wettingLimit-abs(hiD))/.19)-wallBase);
             float cut=mix(loD,hiD,clamp((plane-hLo)/max(hHi-hLo,.00001),0.,1.));
             if(frontPlane>=0.)cut=chord;
             if(backPlane<=0.)cut=-chord;
             float thickness=max(0.,chord+cut);
             float wet=smoothstep(0.,.12,thickness)*cavity;
             float surfaceBand=smoothstep(-.025,.035,backPlane)*(1.-smoothstep(-.035,.025,frontPlane))*cavity;
-            float waveSlope=uMotion*(.082*cos(phaseA)+.075*cos(2.*phaseA+.65)+.068*cos(phaseB)+.083*cos(localX*9.2-clock*3.1+.9*sin(phaseA)))+(cpLiquidHeight(fieldU+.012)-cpLiquidHeight(fieldU-.012))/.024*halfW/max(2.*(radius+halfW),1.);
+            float waveSlope=uMotion*(.082*cos(phaseA)+.075*cos(2.*phaseA+.65)+.068*cos(phaseB))+(cpLiquidHeight(fieldU+.012)-cpLiquidHeight(fieldU-.012))/.024*halfW/max(2.*(radius+halfW),1.);
             float wettingSlope=.1645448/.19*exp(-max(0.,wettingLimit-abs(cut))/.19)*sign(cut)*step(abs(cut),wettingLimit)*step(wallBase,.1645448*exp(-max(0.,wettingLimit-abs(cut))/.19));
             float dz=tilt+2.*bend*cut+1.9*depthAmp*cos(depthPhase+1.9*cut)-wettingSlope;
-            float dx=waveSlope+slope*.06+2.8*depthAmp*(cos(depthPhase+1.9*cut)-cos(depthPhase));
-            float curvature=2.*bend-3.61*depthAmp*sin(depthPhase+1.9*cut);
+            float cap=cpCapillary(localX,cut,clock,circulation);
+            float capLeft=cpCapillary(localX-.025,cut,clock,circulation),capRight=cpCapillary(localX+.025,cut,clock,circulation);
+            float capNear=cpCapillary(localX,cut-.025,clock,circulation),capFar=cpCapillary(localX,cut+.025,clock,circulation);
+            dz+=(capFar-capNear)/.05;
+            float dx=waveSlope+slope*.06+2.8*depthAmp*(cos(depthPhase+1.9*cut)-cos(depthPhase))+(capRight-capLeft)/.05;
+            float curvature=2.*bend-3.61*depthAmp*sin(depthPhase+1.9*cut)+clamp((capFar+capNear-2.*cap)/.000625,-1.5,1.5);
             vec3 surfaceNormal=normalize(vec3(-dx,-1.,dz));
             // Normalize the pigment while retaining its hue. Work with luminous dye,
             // not the muted legend color as a dark diffuse surface.
