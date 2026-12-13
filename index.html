@@ -3730,7 +3730,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const sorted=list.map(p=>p.cpu).sort((a,b)=>a-b);
       const p95=sorted[Math.ceil(sorted.length*.95)-1];
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 25.8.4 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
+      panel.textContent='PHASE 25.8.5 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -5341,6 +5341,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             light.time=chart._cpOpticalFrameTime??performance.now();
             light.motion=cpReceiverMotion(arc,light.time);
             light.landing=cpCausticLanding(arc);
+            light.localLanding=cpCausticLanding(arc,true);
           }catch(e){arc._cpCausticLight=null;}
         }
         // Separate submerged irradiance atlas, cached for the following camera pass.
@@ -7380,13 +7381,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     }
     // Phase 25.7: project live surface-normal changes onto the cached
     // external photon receiver. No extra photon trace or GPU readback.
-    function cpCausticLanding(arc){
+    function cpCausticLanding(arc,local=false){
       const sim=arc._cpNonlinearLiquid,g=arc._cpGravity;
       if(!sim?.eta||!sim.active||!g)return null;
       const n=sim.eta.length,ro=arc.outerRadius,half=(ro-arc.innerRadius)*.5;
       if(n<3||half<=0)return null;
       const dx=2*ro/(n-1),depth=half*1.5;
       let sumX=0,sumY=0,sumJ=0,w=0;
+      const regions=local?Array.from({length:4},()=>({x:0,y:0,focus:0,w:0})):null;
       for(let i=1;i<n-1;i++){
         if(!sim.active[i-1]||!sim.active[i]||!sim.active[i+1])continue;
         const h=sim.eta[i]*half;
@@ -7398,9 +7400,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const rx=(ratio*ny-k)*nx,ry=-ratio+(ratio*ny-k)*ny;
         const landing=depth*rx/Math.max(.25,-ry);
         sumX+=landing;sumY+=h;
-        sumJ+=Math.max(.65,Math.min(1.45,1-depth*(1-ratio)*curvature));w++;
+        const jac=Math.max(.65,Math.min(1.45,1-depth*(1-ratio)*curvature));
+        sumJ+=jac;w++;
+        if(regions){const q=Math.min(3,Math.floor(i/(n-1)*4)),v=regions[q];v.x+=landing;v.y+=h;v.focus+=jac;v.w++;}
       }
-      return w?{x:sumX/w,y:sumY/w,focus:sumJ/w}:null;
+      if(!w)return null;
+      const avg={x:sumX/w,y:sumY/w,focus:sumJ/w};
+      return regions?regions.map(v=>v.w?{x:v.x/v.w,y:v.y/v.w,focus:v.focus/v.w}:avg):avg;
     }
     function cpCausticMotionPresent(chart,arcs,ctx,gpu){
       if((chart._cpOpticalQuality??1)!==0||cpWaterMotion.matches||chart._cpFocusFrame||chart._cpWaterGlintFrame)return;
@@ -7432,7 +7438,27 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           const state=arc._cpCausticPresented={x:prev?prev.x+(dx-prev.x)*k:dx,y:prev?prev.y+(dy-prev.y)*k:dy,gain:prev?prev.gain+(gain-prev.gain)*k:gain,time:now};
           dx=state.x;dy=state.y;
           ctx.globalAlpha=.13*state.gain*cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
-          ctx.drawImage(l.canvas,l.x+dx,l.y+dy,l.w,l.h);count++;
+          // Reproject a bounded four-region mesh. Each strip shares its
+          // horizontal edge displacement with its neighbor, preventing gaps.
+          const local=cpCausticLanding(arc,true),baseLocal=l.localLanding;
+          if(local&&baseLocal&&l.canvas.width>=4){
+            const centers=local.map((v,j)=>{
+              const b=baseLocal[j];
+              return {x:Math.max(-2,Math.min(2,(v.x-b.x)*1.5-(live&&base?(live.x-base.x)*1.5:0))),
+                y:Math.max(-2,Math.min(2,v.y-b.y-(live&&base?live.y-base.y:0))),
+                gain:Math.max(.85,Math.min(1.15,b.focus/Math.max(.65,v.focus)))};
+            });
+            const edge=j=>j===0?centers[0].x:j===4?centers[3].x:(centers[j-1].x+centers[j].x)*.5;
+            const opacity=ctx.globalAlpha;
+            for(let j=0;j<4;j++){
+              const sx=Math.round(j*l.canvas.width/4),ex=Math.round((j+1)*l.canvas.width/4);
+              const left=l.x+sx/l.canvas.width*l.w+dx+edge(j);
+              const right=l.x+ex/l.canvas.width*l.w+dx+edge(j+1);
+              ctx.globalAlpha=opacity*centers[j].gain;
+              ctx.drawImage(l.canvas,sx,0,ex-sx,l.canvas.height,left,l.y+dy+centers[j].y,Math.max(.1,right-left),l.h);
+            }
+          }else ctx.drawImage(l.canvas,l.x+dx,l.y+dy,l.w,l.h);
+          count++;
         }
       }finally{ctx.restore();}
       chart.canvas.dataset.causticMotion=String(count)+' · live '+liveCount;
