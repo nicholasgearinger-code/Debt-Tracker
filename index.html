@@ -3685,7 +3685,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       if(elapsed<1000)return;
       const fps=f.count*1000/elapsed;
       const tier=['Performance','Balanced','High','Ultra'][chart._cpOpticalQuality??1];
-      meter.textContent=Math.round(fps)+' FPS · '+tier+' · '+(1000/Math.max(fps,.01)).toFixed(0)+' ms/frame'+((chart._cpOpticalQuality??1)===0?' · '+Math.round((chart._cpMaterialScale??.45)*100)+'% res':'');
+      meter.textContent=Math.round(fps)+' FPS · '+tier+' · '+(1000/Math.max(fps,.01)).toFixed(0)+' ms/frame'+((chart._cpOpticalQuality??1)===0?' · '+Math.round((chart._cpMaterialScale??1)*100)+'% native':'');
       meter.dataset.speed=fps>=28?'good':fps>=18?'mid':'low';
       chart.canvas.dataset.fps=fps.toFixed(1);
       f.start=now;f.count=0;
@@ -3718,25 +3718,25 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             if(chart._cpDrawCount%12===0){const q=chart._cpOpticalQuality??1;
               if(chart._cpDrawMs>28||(chart._cpFrameInterval??0)>40){
                 chart._cpOpticalQuality=Math.max(0,q-1);chart._cpQualityHeadroom=0;
-              }else if(chart._cpDrawMs<12&&(chart._cpFrameInterval??100)<34){
+              }else if(q!==0&&chart._cpDrawMs<12&&(chart._cpFrameInterval??100)<34){
                 chart._cpQualityHeadroom=(chart._cpQualityHeadroom||0)+1;
                 // Require sustained headroom before increasing the workload.
                 if(chart._cpQualityHeadroom>=8){chart._cpOpticalQuality=Math.min(3,q+1);chart._cpQualityHeadroom=0;}
               }else chart._cpQualityHeadroom=0;
             }
             // Tune camera resolution independently of photon transport, using sustained frame timing.
-            if((chart._cpOpticalQuality??1)===0&&chart._cpDrawCount%60===0){
-              const current=chart._cpMaterialScale??.45;
-              const levels=[.35,.40,.45,.50,.55];
+            if((chart._cpOpticalQuality??1)===0&&chart._cpDrawCount%30===0){
+              const current=chart._cpMaterialScale??1;
+              const levels=[.35,.40,.45,.50,.60,.70,.80,.90,1];
               const ix=levels.indexOf(current);
               if(chart._cpFrameInterval>38||chart._cpDrawMs>29){
-                chart._cpMaterialScale=levels[Math.max(0,ix-1)];chart._cpResolutionHeadroom=0;
+                chart._cpMaterialScale=levels[Math.max(0,ix-(chart._cpFrameInterval>55?2:1))];chart._cpResolutionHeadroom=0;
               }else if(chart._cpFrameInterval<34.5&&chart._cpDrawMs<17){
                 chart._cpResolutionHeadroom=(chart._cpResolutionHeadroom||0)+1;
                 if(chart._cpResolutionHeadroom>=3){chart._cpMaterialScale=levels[Math.min(levels.length-1,ix+1)];chart._cpResolutionHeadroom=0;}
               }else chart._cpResolutionHeadroom=0;
             }
-            chart.canvas.dataset.materialScale=String(chart._cpMaterialScale??.45);
+            chart.canvas.dataset.materialScale=String(chart._cpMaterialScale??1);
             chart.canvas.dataset.opticalQuality=String(chart._cpOpticalQuality);
             chart.canvas.dataset.drawMs=chart._cpDrawMs.toFixed(1);
             cpWaterFPS(chart,performance.now());
@@ -6790,10 +6790,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const scale=1+Math.min(5,t*.20)*bulge/Math.max(ro,1);
         // Shared GPU tile, capped at 1.5x CSS pixels to protect mobile fill rate.
         const quality=chart._cpOpticalQuality??1;
-        const materialScale=chart._cpMaterialScale??.45;
-        const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[projection?.28:materialScale,.48,.85,1][quality];
-        const extent=Math.ceil(ro*scale+t*(projection ? 1.15 : (gpu.hdr ? .27 : 0))+3),size=Math.ceil(extent*2*dpr);
-        if(size>1024)return false;
+        const materialScale=chart._cpMaterialScale??1;
+        const nativeDpr=chart.currentDevicePixelRatio||1;
+        const dpr=quality===0&&!projection?nativeDpr*materialScale:Math.min(1.5,nativeDpr)*[.28,.48,.85,1][quality];
+        const extent=Math.ceil(ro*scale+t*(projection ? 1.15 : (gpu.hdr ? .27 : 0))+3);
+        const size=Math.min(2048,Math.ceil(extent*2*dpr));
+        if(size<1)return false;
         const pixelScale=size/(extent*2);
         // Tight chamber tiles: only mobile analytic material uses cropped
         // coordinates. Receiver projection and HDR retain their original square.
@@ -6821,7 +6823,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const frameId=chart._cpOpticalFrameId||0;
         // Three-phase refresh provides more spatial detail on constrained devices.
         // Active impulses still invalidate cached shading immediately.
-        const phases=quality===0&&materialScale>=.45?3:2;
+        const phases=quality===0?(materialScale>=.8?4:materialScale>=.45?3:2):2;
         if(interleave&&tile?.owner===gpu&&tile.key===tileKey&&tile.impulse===latestImpulse&&
           frameId-tile.frame>0&&frameId-tile.frame<phases&&((frameId+index)%phases!==0)){
           ctx.drawImage(tile.canvas,dx,dy,dw,dh);
