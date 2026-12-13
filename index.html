@@ -4350,7 +4350,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // Scene storage is linear and premultiplied; never apply alpha twice.
           vec3 straight=c.rgb/max(c.a,.0001);
           float p=max(straight.r,max(straight.g,straight.b));
-          return c.rgb*smoothstep(.85,2.0,p)*.18;
+          return c.rgb*smoothstep(.85,2.0,p)*.24;
         }
         void main(){
           if(mode<.5){
@@ -5338,6 +5338,21 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // 19.6b: trace reflected rays to a finite studio emitter through
           // the chamber wall. Unlike a screen-space shine, this follows the
           // changing dielectric normal and the refracted optical direction.
+          // 19.6c: continuous finite-width studio reflection lobes.
+          // Evaluate the reflected direction rather than adding a painted shine.
+          vec3 cpVisibleReflection(vec3 direction){
+            vec3 d=normalize(direction+vec3(.000001));
+            vec3 a=normalize(vec3(-.38,-.63,.69));
+            vec3 b=normalize(vec3(.68,.32,.66));
+            vec3 c=normalize(vec3(-.16,.73,.66));
+            vec3 e=normalize(vec3(-.70,-.18,-.69));
+            float key=pow(max(0.,dot(d,a)),28.);
+            float rim=pow(max(0.,dot(d,b)),42.);
+            float strip=pow(max(0.,dot(d,c)),55.);
+            float rear=pow(max(0.,dot(d,e)),34.);
+            return vec3(1.,.97,.91)*key*4.2+vec3(.65,.92,1.)*rim*5.2+
+                   vec3(.80,.97,1.)*strip*6.2+vec3(.75,.92,1.)*rear*3.6;
+          }
           vec3 cpReflectedStudio(vec3 point,vec3 direction,bool wet,vec2 innerAxes,
               vec2 outerAxes,vec2 radial,vec3 extinction){
             float t=cpSectionHit(point+direction*.004,direction,innerAxes,radial,true)+.004;
@@ -5355,7 +5370,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 outside=refract(g,exitN,1.46);
             if(dot(outside,outside)<.001)return vec3(0.);
             float T=(1.-cpDielectric(-dot(direction,n),index/1.46))*(1.-cpDielectric(-dot(g,exitN),1.46));
-            return environment(outside)*T*(wet?exp(-extinction*t):vec3(1.));
+            return (environment(outside)+cpVisibleReflection(outside))*T*(wet?exp(-extinction*t):vec3(1.));
           }
           vec3 cpTraceLiquid(vec3 p,vec3 d,vec3 anchor,float offset,float clock,vec2 flow,
               vec2 innerAxes,vec2 outerAxes,vec2 radial,vec3 extinction,vec2 receiver,float halfW,
@@ -5930,6 +5945,17 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               water+=reflectedLight*F*surfaceBand*.85;
             }
             vec3 col=mix(air,water,wet);
+            // Keep the specular contribution separate from the legacy/new
+            // volume blend, so neither absorption nor wet coverage is applied twice.
+            vec3 reflectedCrest=reflect(ray,interfaceN);
+            vec3 crestRadiance=cpVisibleReflection(reflectedCrest);
+            float crestF=cpDielectric(abs(dot(ray,interfaceN)),surfaceEta);
+            float crestMask=surfaceBand*(.25+.75*crestF);
+            vec3 shellRadiance=cpVisibleReflection(reflected)*fresnel;
+            vec3 rearRadiance=cpVisibleReflection(reflect(cavityRay,exitN));
+            float rearMask=wet*rearF*exp(-lightPath*.45);
+            col+=crestRadiance*crestMask*.85+shellRadiance*.62+
+                 rearRadiance*rearMask*exp(-extinction*lightPath*.35)*.55;
             // Dielectric reflectance with a narrow polished softbox reflection.
             col=mix(col,environment(reflected),clamp(fresnel*(uMaterialMode>.5?.24:.78),0.,1.));
             float studioBand=exp(-pow(abs((dot(reflected,normalize(vec3(-.24,-.58,.78)))-.92)*12.),2.));
