@@ -4445,7 +4445,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         vec3 sigma;
         if(n.r>.95&&n.g>.62&&n.g>n.b*1.23){
           // Champagne: preserve red and green, preferentially absorb blue.
-          sigma=vec3(.055,.18,1.12);
+          sigma=vec3(.10,.32,1.48);
         }else if(n.g>=n.b*.88&&n.g>n.r*1.28){
           // Aqua/teal: preserve green and blue transmission.
           float teal=smoothstep(.95,1.40,n.g/max(n.b,.001));
@@ -4453,7 +4453,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }else if(n.b>.95&&n.r<n.b*.60&&n.g>n.r*1.15){
           // Sapphire: stronger red absorption, luminous cyan in thinner paths.
           float aqua=smoothstep(.60,.94,n.g);
-          sigma=mix(vec3(2.30,.42,.075),vec3(1.82,.19,.065),aqua);
+          sigma=mix(vec3(2.45,.85,.19),vec3(1.92,.39,.12),aqua);
         }else if(n.b>.90&&n.r>.60){
           // Amethyst: green absorbs more strongly than red and blue.
           sigma=vec3(.64,1.35,.14);
@@ -4462,7 +4462,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         return sigma*.86;
       }
-      vec3 cpLiquidScatter(){return vec3(.035,.044,.056)*.72;}
+      vec3 cpLiquidScatter(){return vec3(.035,.044,.056)*.38;}
       float cpLiquidPhase(float mu){
         float g=.38;
         return (1.-g*g)/pow(max(.08,1.+g*g-2.*g*mu),1.5);
@@ -5050,7 +5050,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           uniform vec4 uReceiverBounds;
           uniform sampler2D uSceneReceiver;
           uniform sampler2D uPhotonAtlas;
-          uniform float uPhotonReady,uPhotonExtent;
+          uniform float uPhotonReady,uPhotonExtent,uPhotonTexel;
           uniform float uSceneReady;
           // Project the exiting ray onto the same receiver plane as caustics.
           // Pixel coordinates use a downward-positive chart coordinate system.
@@ -5868,16 +5868,27 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 localX-frontPoint.x,clock,circulation,innerAxes,outerAxes,radial,
                 extinction,p-frontPoint.xy*halfW,halfW,backdrop);
               float confidence=smoothstep(.008,.11,shellHit)*smoothstep(.03,.22,thickness);
-              vec3 newWater=traced+inScatter+surfaceFocused*wet;
+              vec3 newWater=traced*exp(-extinction*thickness*.16)+inScatter+surfaceFocused*wet;
               water=mix(water,newWater,.82*confidence);
             }
             if(uPhotonReady>.5){
               vec2 uv=vec2(.5+p.x/(2.*uPhotonExtent),.5-p.y/(2.*uPhotonExtent));
-              vec3 photons=texture2D(uPhotonAtlas,uv).rgb;
-              float density=max(photons.r,max(photons.g,photons.b));
-              // Suppress sparse deposits and preserve high-density refracted folds.
-              float gate=smoothstep(.018,.11,density);
-              water+=photons*gate*2.2*wet*exp(-extinction*thickness*.25);
+              // 19.6: reconstruct the sparse photon field with a normalized
+              // finite support kernel, then integrate along the refracted view.
+              vec3 integrated=vec3(0.);
+              for(int vi=0;vi<3;vi++){
+                float f=(float(vi)+.5)/3.;
+                vec2 at=uv+vec2(ray.x,-ray.y)*halfW*thickness*f/max(2.*uPhotonExtent,.001);
+                vec2 d=vec2(uPhotonTexel*1.75,0.);
+                vec3 center=texture2D(uPhotonAtlas,at).rgb;
+                vec3 neighbors=texture2D(uPhotonAtlas,at+d).rgb+texture2D(uPhotonAtlas,at-d).rgb
+                    +texture2D(uPhotonAtlas,at+d.yx).rgb+texture2D(uPhotonAtlas,at-d.yx).rgb;
+                vec3 photons=center*.28+neighbors*.18;
+                float density=max(photons.r,max(photons.g,photons.b));
+                float gate=smoothstep(.065,.24,density);
+                integrated+=photons*gate*exp(-extinction*thickness*f)/3.;
+              }
+              water+=integrated*1.35*wet;
             }
             vec3 col=mix(air,water,wet);
             // Dielectric reflectance with a narrow polished softbox reflection.
@@ -5914,7 +5925,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float linkedGlint=cpLensGlint(angle,start,span,radius,halfW,clock);
             float glintEnergy=foldLight*.12*cpOceanStudioLight(reflected);
             glintEnergy+=cpOceanStudioLight(reflected)*fresnel*(shellEdge*.65+shellInner*.45);
-            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*1.35+meniscus*crestSpark*1.20;
+            float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*1.65+meniscus*crestSpark*1.42;
             float peakEnergy=max(0.,glintEnergy+crestEnergy);
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
             float broadBevel=exp(-pow(abs((sdf+glassWidth)/max(1.4,halfW*.065)),2.));
@@ -6013,7 +6024,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.deleteShader(vs);gl.deleteShader(fs);
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
         const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady','uPhotonAtlas','uPhotonReady','uPhotonExtent'])loc[name]=gl.getUniformLocation(program,name);
+        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uHDR','uLiquidField[0]','uLiquidFlow[0]','uPhysicalBubbles[0]','uSceneReceiver','uSceneReady','uGPUWater','uGPUWaterReady','uPhotonAtlas','uPhotonReady','uPhotonExtent','uPhotonTexel'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         const meshPosition=gl.getAttribLocation(program,'aMeshPosition'),meshScale=gl.getUniformLocation(program,'uMeshScale'),meshMode=gl.getUniformLocation(program,'uMeshMode');
         const meshBuffer=gl.createBuffer(),meshIndices=gl.createBuffer(),meshNormals=gl.createBuffer();
@@ -6114,7 +6125,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const liquidField=cpLiquidStep(arc,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,gap);
         const waterTexture=cpGPUWaterStep(gpu,arc,gravityKey,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves);
         gpu.currentWater=waterTexture;
-        const atlas=arc._cpPhotonAtlas;gl.useProgram(program);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,atlas?.tex||gpu.receiverTexture||null);gl.uniform1i(loc.uPhotonAtlas,5);gl.uniform1f(loc.uPhotonReady,!projection&&atlas?.ready&&gpu.caustics===atlas.owner?1:0);gl.uniform1f(loc.uPhotonExtent,(atlas?.extent||extent)*pixelScale);gl.activeTexture(gl.TEXTURE0);
+        const atlas=arc._cpPhotonAtlas;gl.useProgram(program);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,atlas?.tex||gpu.receiverTexture||null);gl.uniform1i(loc.uPhotonAtlas,5);gl.uniform1f(loc.uPhotonReady,!projection&&atlas?.ready&&gpu.caustics===atlas.owner?1:0);gl.uniform1f(loc.uPhotonExtent,(atlas?.extent||extent)*pixelScale);gl.uniform1f(loc.uPhotonTexel,1/Math.max(1,atlas?.n||1));gl.activeTexture(gl.TEXTURE0);
         chart.canvas.dataset.liquidEngine=waterTexture?'gpu-ray-transport':(motion?'legacy-fallback':'reduced-motion');
         gl.bindFramebuffer(gl.FRAMEBUFFER,useHDR?gpu.hdr.targets.scene.fb:null);gl.viewport(0,0,size,size);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,waterTexture||gpu.receiverTexture||null);gl.uniform1i(loc.uGPUWater,4);gl.uniform1f(loc.uGPUWaterReady,waterTexture?1:0);gl.activeTexture(gl.TEXTURE0);
