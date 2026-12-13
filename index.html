@@ -4468,6 +4468,17 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         return (1.-g*g)/pow(max(.08,1.+g*g-2.*g*mu),1.5);
       }
     `;
+    // 20.1: shared continuous gravity/capillary surface geometry in x,z.
+    // Oblique traveling modes create curved crests rather than parallel strips.
+    const CP_WAVE_GEOMETRY_GLSL=`
+      float cpWaveGeometry(float x,float z,float t,float motion){
+        float a=2.35*x-1.75*t+.85*z;
+        float b=3.8*x+1.12*t-1.25*z+.45*sin(a);
+        float c=1.65*x+2.9*z-1.45*t;
+        return motion*(.105*sin(a)+.047*sin(2.*a+.65)+.024*sin(b)
+          +.075*sin(c)+.035*sin(2.*c+.8)+.028*sin(a-c));
+      }
+    `;
     function cpOceanRayCaustics(gl,shader){
       const vsSrc=`
         precision highp float;
@@ -4536,12 +4547,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           for(int i=0;i<24;i++)v+=surfaceProfile[i]*max(0.,1.-abs(q-float(i)));
           return v;
         }
+        ${CP_WAVE_GEOMETRY_GLSL}
         float freeSurface(vec3 p){
           vec4 profile=profileAt(p.x);
           float t=clock.x*clock.y;
           float phaseA=p.x*2.35-t*1.75;
           float phaseB=p.x*3.8+t*1.12+.45*sin(phaseA);
-          float swell=clock.y*(.105*sin(phaseA)+.047*sin(2.*phaseA+.65)+.024*sin(phaseB) );
+          float swell=cpWaveGeometry(p.x,p.z,t,clock.y);
           float tilt=.39+clock.y*.105*sin(p.x*1.8-t*1.25);
           float bend=.055+.048*clock.y*cos(phaseB);
           float phase=p.x*2.8-t*1.36+.35*sin(phaseA);
@@ -5516,10 +5528,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
           // 19.4: bounded deterministic dielectric transport on the simulated
           // free surface. Coordinates are local to the chamber cross section.
+          ${CP_WAVE_GEOMETRY_GLSL}
           float cpTraceHeight(float x,float z,float clock,vec2 flow){
             float a=x*2.35-clock*1.75,b=x*3.8+clock*1.12+.45*sin(a);
             float phase=x*2.8-clock*1.36+.35*sin(a);
-            return uMotion*(.105*sin(a)+.047*sin(2.*a+.65)+.024*sin(b))
+            return cpWaveGeometry(x,z,clock,uMotion)
               +(.39+uMotion*.105*sin(x*1.8-clock*1.25))*z
               +(.055+.048*uMotion*cos(b))*z*z
               +.080*uMotion*(sin(phase+1.9*z)-sin(phase))
@@ -5793,7 +5806,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float clock=uTime*uMotion;
             float phaseA=localX*2.35-clock*1.75;
             float phaseB=localX*3.8+clock*1.12+.45*sin(phaseA);
-            float swell=.105*sin(phaseA)+.047*sin(2.*phaseA+.65)+.024*sin(phaseB) ;
+            float swell=cpWaveGeometry(localX,0.,clock,1.);
             float ripple=0.;
             float fieldU=.5+.5*p.x/max(radius+halfW,1.);
             vec2 circulation=cpLiquidFlow(fieldU);
@@ -5814,17 +5827,17 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Front and rear wetting modifies the optical intersection itself.
             float faceRise=.1645448*exp(-max(0.,wettingLimit-chord)/.19);
             float extraRise=max(0.,faceRise-wallBase);
-            float frontPlane=plane+extraRise-(cpSurfaceDepth(chord,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,chord,clock,circulation));
-            float backPlane=plane+extraRise-(cpSurfaceDepth(-chord,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,-chord,clock,circulation));
+            float frontPlane=plane+extraRise-(cpSurfaceDepth(chord,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,chord,clock,circulation)+cpWaveGeometry(localX,chord,clock,uMotion)-cpWaveGeometry(localX,0.,clock,uMotion));
+            float backPlane=plane+extraRise-(cpSurfaceDepth(-chord,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,-chord,clock,circulation)+cpWaveGeometry(localX,-chord,clock,uMotion)-cpWaveGeometry(localX,0.,clock,uMotion));
             float loD=-chord,hiD=chord;
             for(int iter=0;iter<5;iter++){
               float midD=(loD+hiD)*.5;
               float rise=max(0.,.1645448*exp(-max(0.,wettingLimit-abs(midD))/.19)-wallBase);
-              float level=(cpSurfaceDepth(midD,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,midD,clock,circulation))-rise;
+              float level=(cpSurfaceDepth(midD,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,midD,clock,circulation)+cpWaveGeometry(localX,midD,clock,uMotion)-cpWaveGeometry(localX,0.,clock,uMotion))-rise;
               if(plane>level)loD=midD;else hiD=midD;
             }
-            float hLo=(cpSurfaceDepth(loD,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,loD,clock,circulation))-max(0.,.1645448*exp(-max(0.,wettingLimit-abs(loD))/.19)-wallBase);
-            float hHi=(cpSurfaceDepth(hiD,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,hiD,clock,circulation))-max(0.,.1645448*exp(-max(0.,wettingLimit-abs(hiD))/.19)-wallBase);
+            float hLo=(cpSurfaceDepth(loD,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,loD,clock,circulation)+cpWaveGeometry(localX,loD,clock,uMotion)-cpWaveGeometry(localX,0.,clock,uMotion))-max(0.,.1645448*exp(-max(0.,wettingLimit-abs(loD))/.19)-wallBase);
+            float hHi=(cpSurfaceDepth(hiD,tilt,bend,depthPhase,depthAmp)+cpCapillary(localX,hiD,clock,circulation)+cpWaveGeometry(localX,hiD,clock,uMotion)-cpWaveGeometry(localX,0.,clock,uMotion))-max(0.,.1645448*exp(-max(0.,wettingLimit-abs(hiD))/.19)-wallBase);
             float cut=mix(loD,hiD,clamp((plane-hLo)/max(hHi-hLo,.00001),0.,1.));
             if(frontPlane>=0.)cut=chord;
             if(backPlane<=0.)cut=-chord;
@@ -5840,6 +5853,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             dz+=(capFar-capNear)/.05;
             float dx=waveSlope+slope*.06+2.8*depthAmp*(cos(depthPhase+1.9*cut)-cos(depthPhase))+(capRight-capLeft)/.05;
             float curvature=2.*bend-3.61*depthAmp*sin(depthPhase+1.9*cut)+clamp((capFar+capNear-2.*cap)/.000625,-1.5,1.5);
+            // Derive normals from the same oblique surface used in the ray intersections.
+            dx= (cpTraceHeight(localX+.035,cut,clock,circulation)-cpTraceHeight(localX-.035,cut,clock,circulation))/.070+slope*.06;
+            dz= (cpTraceHeight(localX,cut+.035,clock,circulation)-cpTraceHeight(localX,cut-.035,clock,circulation))/.070-wettingSlope;
             vec3 surfaceNormal=normalize(vec3(dx,-1.,dz));
             // Normalize the pigment while retaining its hue. Work with luminous dye,
             // not the muted legend color as a dark diffuse surface.
@@ -5862,8 +5878,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // determines the medium at entry and a possible air-water crossing.
             vec3 freeN=normalize(vec3(dx,-1.,dz));
             vec3 surfaceAnchor=vec3(radial*u,cut);
-            float entryWet=dot(entryPoint-surfaceAnchor,freeN);
-            bool wetEntry=entryWet<=0.;
+            float entryWet=cpTraceSigned(entryPoint,surfaceAnchor,localX-frontPoint.x,clock,circulation);
+            bool wetEntry=entryWet>=0.;
             if(frontPlane>=0.&&backPlane>=0.)wetEntry=true;
             if(frontPlane<=0.&&backPlane<=0.)wetEntry=false;
             float medium=wetEntry?1.333:1.;
@@ -5878,11 +5894,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 cavityRay=ray;
             float freeDenom=dot(cavityRay,freeN);
             float safeDenom=abs(freeDenom)>.0001?freeDenom:(freeDenom<0.?-.0001:.0001);
-            float crossing=-dot(entryPoint-surfaceAnchor,freeN)/safeDenom;
+            float crossing=validPath?cpTraceSurface(entryPoint,cavityRay,cavityLength,surfaceAnchor,localX-frontPoint.x,clock,circulation):-1.;
             float freeTIR=0.;
-            if(validPath&&crossing>.002&&crossing<cavityLength-.002&&frontPlane*backPlane<0.){
+            if(validPath&&crossing>.002&&crossing<cavityLength-.002){
               vec3 boundary=entryPoint+cavityRay*crossing;
-              vec3 n=freeDenom>0.?-freeN:freeN;
+              vec3 n=cpTraceNormal(boundary,localX-frontPoint.x,clock,circulation);
+              if(dot(n,cavityRay)>0.)n=-n;
               float nextMedium=wetEntry?1.:1.333;
               vec3 bent=refract(cavityRay,n,medium/nextMedium);
               freeTIR=1.-step(.001,dot(bent,bent));
