@@ -4846,6 +4846,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec2 dx=(hx-hit)/sx/64.,dy=(hy-hit)/sy/64.;
             // Reject discontinuous path derivatives instead of treating them as folds.
             float limit=shape.y*.32;
+            float coherence=1.-smoothstep(limit,limit*3.,max(length(dx),length(dy)));
             dx*=min(1.,limit/max(length(dx),.001));
             dy*=min(1.,limit/max(length(dy),.001));
             float a=dx.x*dx.x+dy.x*dy.x,b=dx.x*dx.y+dy.x*dy.y,c=dx.y*dx.y+dy.y*dy.y;
@@ -4867,7 +4868,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float mappedArea=abs(dx.x*dy.y-dx.y*dy.x);
             float contraction=launchArea/max(mappedArea,launchArea*.16);
             float focus=smoothstep(1.05,4.5,contraction);
-            flux*=mix(.42,1.0,step(.5,events))*(.65+.65*focus);
+            flux*=mix(.42,1.0,step(.5,events))*(.65+.65*focus*coherence);
           }
           float edge=min(tile.x-abs(hit.x),tile.x-abs(hit.y));
           energy=flux*smoothstep(0.,shape.y*.15,edge);
@@ -4939,7 +4940,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // Preserve low-energy reflected paths rather than thresholding them away.
           float ridge=smoothstep(.006,.075,contrast);
           float support=smoothstep(.003,.045,density);
-          vec3 irradiance=core*(1.6+8.5*ridge)*support+skirt*.55*smoothstep(.004,.055,broad);
+          // Multiscale optical resolve: broad penumbra and narrow high-energy
+          // cores derived from the same deposited photons, not painted flares.
+          vec3 halo=vec3(0.);
+          for(int j=0;j<8;j++){
+            float a=float(j)*.78539816;
+            vec2 dir=vec2(cos(a),sin(a));
+            halo+=texture2D(rays,uv+dir*texel*6.).rgb*.075;
+            halo+=texture2D(rays,uv+dir*texel*11.).rgb*.05;
+          }
+          float haloDensity=max(halo.r,max(halo.g,halo.b));
+          float localPeak=smoothstep(.012,.11,max(0.,density-haloDensity));
+          vec3 irradiance=core*(1.3+7.5*ridge+5.0*localPeak*localPeak)*support
+            +skirt*.65*smoothstep(.004,.055,broad)+halo*.9*smoothstep(.003,.035,haloDensity);
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -4949,7 +4962,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float fade=smoothstep(0.,max(h*.48,8.),edge)*smoothstep(0.,.09,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
           float peak=max(irradiance.r,max(irradiance.g,irradiance.b));
           vec3 chroma=irradiance/max(peak,.0001);
-          vec3 light=mix(cpDisplay(chroma),vec3(1.),smoothstep(.22,1.4,peak)*.92);
+          vec3 light=mix(cpDisplay(chroma),vec3(1.),smoothstep(.16,.95,peak)*.95);
           // Estimate translucent contact occlusion using the projected
           // chamber footprint and the two studio emitters' directions.
           // This is a local receiver approximation, not opaque AO.
@@ -5611,10 +5624,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 b=normalize(vec3(.68,.32,.66));
             vec3 c=normalize(vec3(-.16,.73,.66));
             vec3 e=normalize(vec3(-.70,-.18,-.69));
-            float key=pow(max(0.,dot(d,a)),28.);
-            float rim=pow(max(0.,dot(d,b)),42.);
-            float strip=pow(max(0.,dot(d,c)),55.);
-            float rear=pow(max(0.,dot(d,e)),34.);
+            // Finite source angular profiles: a narrow specular core plus
+            // broad shoulders maintain continuous reflections as normals turn.
+            float ka=max(0.,dot(d,a)),kb=max(0.,dot(d,b)),kc=max(0.,dot(d,c)),ke=max(0.,dot(d,e));
+            float key=.72*pow(ka,28.)+.28*pow(ka,9.);
+            float rim=.72*pow(kb,42.)+.28*pow(kb,12.);
+            float strip=.72*pow(kc,55.)+.28*pow(kc,16.);
+            float rear=.72*pow(ke,34.)+.28*pow(ke,10.);
             return vec3(1.,.97,.91)*key*4.2+vec3(.65,.92,1.)*rim*5.2+
                    vec3(.80,.97,1.)*strip*6.2+vec3(.75,.92,1.)*rear*3.6;
           }
