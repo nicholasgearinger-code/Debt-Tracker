@@ -5287,13 +5287,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gpu.receiverTexture=receiver.texture;
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_2D,gpu.receiverTexture);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,chart.canvas);
+        const width=chart.canvas.width,height=chart.canvas.height;
+        if(receiver.ready&&receiver.width===width&&receiver.height===height){
+          gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,chart.canvas);
+        }else{
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,chart.canvas);
+          receiver.width=width;receiver.height=height;
+        }
         gpu.receiverChart=chart;
         gpu.receiverReady=true;receiver.ready=true;
       }catch(e){if(chart._cpReceiverGPU)chart._cpReceiverGPU.ready=false;gpu.receiverReady=false;gpu.receiverChart=null;}
@@ -6998,6 +7004,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               cache.pending={index:0,key};
             }
             const p=cache.pending,cc=cache.staging.getContext('2d');
+            if(p.complete){
+              const old=cache.canvas;cache.canvas=cache.staging;cache.staging=old;
+              cache.pending=null;cache.time=chart._cpOpticalFrameTime;cache.uploadPending=true;
+            }else{
             const i=p.index++;
             if(i<arcs.length){
               cc.save();
@@ -7006,15 +7016,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               }finally{cc.restore();}
             }
             if(p.index>=arcs.length){
-              const old=cache.canvas;cache.canvas=cache.staging;cache.staging=old;
-              cache.pending=null;cache.time=chart._cpOpticalFrameTime;
-              ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='copy';ctx.drawImage(cache.canvas,0,0);ctx.restore();
-              cpOceanCaptureReceiver(chart,gpu);
+              // Swap on the next draw, separating the last photon pass from
+              // the canvas replay and texture upload.
+              p.complete=true;
+            }
             }
           }
           const refresh=!stable||(!incremental&&age>=interval&&(!busy||age>=interval+400));
           if(refresh){
-            cache.valid=false;cache.pending=null;
+            cache.valid=false;cache.pending=null;cache.uploadPending=false;
             ctx.save();
             try{
               arcs.forEach((segment,i)=>{
@@ -7032,7 +7042,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }else{
             ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='copy';ctx.drawImage(cache.canvas,0,0);ctx.restore();
             const receiver=chart._cpReceiverGPU;
-            if(receiver?.owner===gpu&&receiver.ready){gpu.receiverTexture=receiver.texture;gpu.receiverChart=chart;gpu.receiverReady=true;}
+            if(cache.uploadPending){cache.uploadPending=false;cpOceanCaptureReceiver(chart,gpu);}
+            else if(receiver?.owner===gpu&&receiver.ready){gpu.receiverTexture=receiver.texture;gpu.receiverChart=chart;gpu.receiverReady=true;}
             else cpOceanCaptureReceiver(chart,gpu);
           }
           chart.canvas.dataset.receiverInterval=String(interval);
