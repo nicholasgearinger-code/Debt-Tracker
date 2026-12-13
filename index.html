@@ -5676,46 +5676,66 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float T=(1.-cpDielectric(-dot(direction,n),index/1.46))*(1.-cpDielectric(-dot(g,exitN),1.46));
             return (environment(outside)+cpVisibleReflection(outside))*T*(wet?exp(-extinction*t):vec3(1.));
           }
+          // 21.1: bounded multi-medium path transport. Each path can
+          // revisit water, air and glass, and terminate at the lit card or sky.
+          float cpPathRandom(vec2 seed,float bounce){
+            return fract(sin(dot(seed,vec2(127.1,311.7))+bounce*19.193)*43758.5453);
+          }
           vec3 cpTraceLiquid(vec3 p,vec3 d,vec3 anchor,float offset,float clock,vec2 flow,
               vec2 innerAxes,vec2 outerAxes,vec2 radial,vec3 extinction,vec2 receiver,float halfW,
               vec3 fallback){
-            vec3 result=vec3(0.),weight=vec3(1.);
-            bool wet=cpTraceSigned(p,anchor,offset,clock,flow)>0.;
-            for(int bounce=0;bounce<3;bounce++){
-              float wall=cpSectionHit(p+d*.003,d,innerAxes,radial,true)+.003;
-              if(wall<=.003){result+=weight*fallback;return result;}
-              float hit=cpTraceSurface(p,d,wall,anchor,offset,clock,flow);
-              bool surface=hit>.004&&hit<wall-.004;
-              float dist=surface?hit:wall;
-              if(wet)weight*=exp(-extinction*dist);
-              vec3 point=p+d*dist;
-              float index=wet?1.333:1.;
-              vec3 n=surface?cpTraceNormal(point,offset,clock,flow):cpSectionNormal(point,innerAxes,radial);
-              if(dot(n,d)>0.)n=-n;
-              float nextIndex=surface?(wet?1.:1.333):1.46;
-              float eta=index/nextIndex,F=cpDielectric(-dot(d,n),eta);
-              vec3 reflected=reflect(d,n),transmitted=refract(d,n,eta);
-              if(dot(transmitted,transmitted)<.001){p=point+reflected*.004;d=reflected;continue;}
-              if(surface){
-                result+=weight*F*cpReflectedStudio(point,reflected,wet,innerAxes,outerAxes,radial,extinction);
-                weight*=1.-F;
-                wet=!wet;p=point+transmitted*.004;d=transmitted;
-              }else{
-                float shell=cpSectionHit(point+transmitted*.003,transmitted,outerAxes,radial,true)+.003;
-                vec3 outPoint=point+transmitted*max(0.,shell);
-                vec3 outN=cpSectionNormal(outPoint,outerAxes,radial);
-                if(dot(outN,transmitted)>0.)outN=-outN;
-                vec3 outside=refract(transmitted,outN,1.46);
-                float outerF=cpDielectric(-dot(transmitted,outN),1.46);
-                if(shell>.003&&dot(outside,outside)>.001){
-                  vec3 scene=cpReceiverSample(receiver+outPoint.xy*halfW,outside,halfW,environment(outside));
-                  result+=weight*(1.-F)*(1.-outerF)*scene;
-                  weight*=F+(1.-F)*outerF;
+            vec3 result=vec3(0.);
+            for(int sampleIndex=0;sampleIndex<3;sampleIndex++){
+              vec3 pos=p,dir=d,weight=vec3(1.);
+              float medium=cpTraceSigned(pos,anchor,offset,clock,flow)>0.?1.333:1.;
+              vec2 seed=vec2(floor(gl_FragCoord.x*.5),floor(gl_FragCoord.y*.5))+float(sampleIndex)*vec2(17.31,43.19);
+              for(int bounce=0;bounce<7;bounce++){
+                bool glass=medium>1.4;
+                bool wet=medium>1.2&&!glass;
+                float wall=cpSectionHit(pos+dir*.003,dir,glass?outerAxes:innerAxes,radial,true)+.003;
+                if(wall<=.003)break;
+                float dist=wall,nextIndex=glass?1.:1.46;
+                vec3 n=cpSectionNormal(pos+dir*wall,glass?outerAxes:innerAxes,radial);
+                if(glass){
+                  float inner=cpSectionHit(pos+dir*.003,dir,innerAxes,radial,false)+.003;
+                  if(inner>.005&&inner<wall-.004){
+                    dist=inner;
+                    n=cpSectionNormal(pos+dir*dist,innerAxes,radial);
+                    nextIndex=cpTraceSigned(pos+dir*(dist+.006),anchor,offset,clock,flow)>0.?1.333:1.;
+                  }
+                }else{
+                  float hit=cpTraceSurface(pos,dir,wall,anchor,offset,clock,flow);
+                  if(hit>.004&&hit<wall-.004){
+                    dist=hit;n=cpTraceNormal(pos+dir*dist,offset,clock,flow);
+                    nextIndex=wet?1.:1.333;
+                  }
                 }
-                p=point+reflected*.004;d=reflected;
+                if(wet)weight*=exp(-extinction*dist);
+                vec3 point=pos+dir*dist;
+                if(dot(n,dir)>0.)n=-n;
+                float eta=medium/nextIndex;
+                float F=cpDielectric(-dot(dir,n),eta);
+                vec3 transmitted=refract(dir,n,eta);
+                bool reflectEvent=dot(transmitted,transmitted)<.0001||cpPathRandom(seed,float(bounce))<F;
+                if(reflectEvent){
+                  dir=reflect(dir,n);
+                }else{
+                  dir=transmitted;
+                  if(glass&&nextIndex<1.1&&abs(dist-wall)<.004){
+                    vec2 at=receiver+point.xy*halfW;
+                    vec3 sky=environment(dir)+cpVisibleReflection(dir);
+                    vec3 incoming=cpReceiverSample(at,dir,halfW,sky);
+                    incoming+=cpIndirectReceiver(at,n,halfW)*.35;
+                    result+=weight*incoming;
+                    break;
+                  }
+                  medium=nextIndex;
+                }
+                pos=point+dir*.006;
+                if(max(weight.r,max(weight.g,weight.b))<.006)break;
               }
             }
-            return result+weight*mix(fallback,environment(d),.65)*.65;
+            return result/3.;
           }
           void main(){
             vec2 p=vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y)-uSize*.5;
@@ -6261,8 +6281,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float confidence=smoothstep(.008,.11,shellHit)*smoothstep(.03,.22,thickness);
               vec3 newWater=traced*exp(-extinction*thickness*.16)+inScatter+surfaceFocused*wet;
               // Preserve smooth transmitted body radiance; use bounded ray transport for detail.
-              vec3 opticalDetail=clamp(newWater-water,-water*.22,vec3(2.));
-              water+=opticalDetail*.16*confidence;
+              vec3 opticalDetail=clamp(newWater-water,-water*.35,vec3(2.));
+              water+=opticalDetail*.42*confidence;
             }
             if(uPhotonReady>.5){
               vec2 uv=vec2(.5+p.x/(2.*uPhotonExtent),.5-p.y/(2.*uPhotonExtent));
@@ -6295,7 +6315,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             vec3 col=mix(air,water,wet);
             vec3 indirect=cpIndirectReceiver(p,normal,halfW);
-            col+=indirect*(.28+.58*fresnel)+indirect*exp(-extinction*thickness*.42)*wet*.65;
+            col+=indirect*(.18+.35*fresnel)+indirect*exp(-extinction*thickness*.42)*wet*.32;
             // High-density folds retain their narrow luminous core after the body blend.
             col+=surfaceFocused*smoothstep(1.2,4.2,internalPeak)*wet*.32;
             // Keep the specular contribution separate from the legacy/new
