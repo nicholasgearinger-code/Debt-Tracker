@@ -5268,7 +5268,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     function cpOceanCaptureReceiver(chart,gpu){
       const {gl}=gpu;
       try{
-        if(!gpu.receiverTexture)gpu.receiverTexture=gl.createTexture();
+        let receiver=chart._cpReceiverGPU;
+        if(!receiver||receiver.owner!==gpu){receiver=chart._cpReceiverGPU={owner:gpu,texture:gl.createTexture(),ready:false};}
+        gpu.receiverTexture=receiver.texture;
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_2D,gpu.receiverTexture);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
@@ -5279,8 +5281,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,chart.canvas);
         gpu.receiverChart=chart;
-        gpu.receiverReady=true;
-      }catch(e){gpu.receiverReady=false;gpu.receiverChart=null;}
+        gpu.receiverReady=true;receiver.ready=true;
+      }catch(e){if(chart._cpReceiverGPU)chart._cpReceiverGPU.ready=false;gpu.receiverReady=false;gpu.receiverChart=null;}
       finally{gl.activeTexture(gl.TEXTURE0);}
     }
     // Phase 19.2: GPU-resident 96 x 32 finite-volume shallow-water lattice.
@@ -5368,7 +5370,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         return {p,pos:gl.getAttribLocation(p,'p'),fb:gl.createFramebuffer(),loc:Object.fromEntries(['state','shape','level','dt','time','impulse','source'].map(k=>[k,gl.getUniformLocation(p,k)]))};
       }catch(e){return null;}
     }
-    function cpGPUWaterStep(gpu,arc,key,radius,half,start,span,level,now,motion,waves){
+    function cpGPUWaterStep(gpu,arc,key,radius,half,start,span,level,now,motion,waves,quality=2){
       const {gl,water:w}=gpu;if(!w||!motion)return null;
       let st=arc._cpGPUWater;
       try{
@@ -5383,13 +5385,18 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         st.acc=Math.min(.05,st.acc+Math.max(0,(now-st.last)*.001));st.last=now;
         for(const wave of waves){if(wave.time>st.lastImpulse){st.pending=.26;st.source=.5+.5*Math.cos(start+wave.local)*radius/(radius+half);st.lastImpulse=wave.time;}}
         const dt=1/120;
+        // Bound mobile catch-up work: keep the stable solver timestep, drop excess backlog.
+        if(quality<2)st.acc=Math.min(st.acc,dt*(quality===0?2:4)+1e-7);
         if(st.acc<dt)return st.tex[st.i];
         gl.bindFramebuffer(gl.FRAMEBUFFER,w.fb);gl.viewport(0,0,96,32);gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);
         gl.useProgram(w.p);gl.bindBuffer(gl.ARRAY_BUFFER,gpu.buffer);gl.enableVertexAttribArray(w.pos);gl.vertexAttribPointer(w.pos,2,gl.FLOAT,false,0,0);
         gl.uniform1i(w.loc.state,4);gl.uniform4f(w.loc.shape,radius/half,((start%(2*Math.PI))+2*Math.PI)%(2*Math.PI),span,0);gl.uniform1f(w.loc.level,level/half);gl.uniform1f(w.loc.dt,dt);
         while(st.acc>=dt){
           gl.bindTexture(gl.TEXTURE_2D,st.tex[st.i]);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,st.tex[1-st.i],0);
-          if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Liquid state framebuffer incomplete');
+          if(!st.checked?.[1-st.i]){
+            if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Liquid state framebuffer incomplete');
+            (st.checked ||= [false,false])[1-st.i]=true;
+          }
           gl.uniform1f(w.loc.time,st.clock);gl.uniform1f(w.loc.impulse,st.pending||0);gl.uniform1f(w.loc.source,st.source??.5);st.pending=0;
           gl.drawArrays(gl.TRIANGLE_STRIP,0,4);st.i=1-st.i;st.clock+=dt;st.acc-=dt;
         }
@@ -6835,7 +6842,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         let snapshot=arc._cpOpticalSnapshot;
         if(!snapshot||snapshot.frame!==chart._cpOpticalFrameId||snapshot.key!==gravityKey||snapshot.owner!==gpu||projection){
           const field=cpLiquidStep(arc,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,gap);
-          const texture=cpGPUWaterStep(gpu,arc,gravityKey,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves);
+          const texture=cpGPUWaterStep(gpu,arc,gravityKey,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,quality);
           snapshot=arc._cpOpticalSnapshot={frame:chart._cpOpticalFrameId,key:gravityKey,owner:gpu,field,texture};
         }
         const liquidField=snapshot.field,waterTexture=snapshot.texture;
@@ -6912,7 +6919,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
         });
       },
-      beforeDestroy(chart){for(const arc of chart.getDatasetMeta(0).data){const h=arc._cpHDRHistory;if(h){const gpu=cpOcean3DCreate();if(gpu&&h.owner===gpu.hdr)for(const q of h.targets){gpu.gl.deleteTexture(q.tex);gpu.gl.deleteFramebuffer(q.fb);}arc._cpHDRHistory=null;}}cpWaterDynamicDetach(chart);if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);if(chart._cpWaterGlintFrame)cancelAnimationFrame(chart._cpWaterGlintFrame);chart._cpWaterBubble?.remove();chart._cpPayoffLens?.remove();},
+      beforeDestroy(chart){const receiver=chart._cpReceiverGPU;if(receiver){const g=receiver.owner;if(g.receiverTexture===receiver.texture){g.receiverTexture=null;g.receiverReady=false;g.receiverChart=null;}g.gl.deleteTexture(receiver.texture);chart._cpReceiverGPU=null;}for(const arc of chart.getDatasetMeta(0).data){const h=arc._cpHDRHistory;if(h){const gpu=cpOcean3DCreate();if(gpu&&h.owner===gpu.hdr)for(const q of h.targets){gpu.gl.deleteTexture(q.tex);gpu.gl.deleteFramebuffer(q.fb);}arc._cpHDRHistory=null;}}cpWaterDynamicDetach(chart);if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);if(chart._cpWaterGlintFrame)cancelAnimationFrame(chart._cpWaterGlintFrame);chart._cpWaterBubble?.remove();chart._cpPayoffLens?.remove();},
       afterEvent(chart,args){if(chart.canvas?.id==='cpPayoffChart'&&args.event.type==='mouseout')chart._cpPayoffLens?.classList.remove('is-visible');},
       beforeDatasetsDraw(chart){
         if(!['debtChart','budgetChart'].includes(chart.canvas?.id))return;
@@ -6951,7 +6958,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             cpOceanCaptureReceiver(chart,gpu);
           }else{
             ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='copy';ctx.drawImage(cache.canvas,0,0);ctx.restore();
-            if(gpu.receiverChart!==chart)cpOceanCaptureReceiver(chart,gpu);
+            const receiver=chart._cpReceiverGPU;
+            if(receiver?.owner===gpu&&receiver.ready){gpu.receiverTexture=receiver.texture;gpu.receiverChart=chart;gpu.receiverReady=true;}
+            else cpOceanCaptureReceiver(chart,gpu);
           }
           chart.canvas.dataset.receiverInterval=String(interval);
         }
