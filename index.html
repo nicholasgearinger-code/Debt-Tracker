@@ -4429,8 +4429,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     // Shared distant rectangular studio emitters. Axis, angular half-size,
     // and linear RGB radiance are identical for reflected and transmitted paths.
     const CP_OCEAN_AREA_LIGHTS=[
-      {axis:[-.38,-.63,.69],half:[.48,.12],radiance:[2.65,2.597,2.4645]},
-      {axis:[.68,.32,.66],half:[.075,.54],radiance:[1.9825,2.9575,3.25]}
+      {axis:[-.38,-.63,.69],half:[.48,.095],radiance:[3.45,3.381,3.2085]},
+      {axis:[.68,.32,.66],half:[.055,.54],radiance:[2.6535,3.9585,4.35]}
     ];
     // Shared dimensionless RGB optical coefficients for dyed water.
     // Absorption and scattering are expressed per chamber half-width.
@@ -4657,7 +4657,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float outward=length(hit)-(radius+h);
           // Reject center-directed and distant rays before accumulation.
           energy*=smoothstep(-h*.08,h*.15,outward)*(1.-smoothstep(h*.65,h*1.25,outward));
-          energy*=smoothstep(-.22,.62,hit.y/max(length(hit),1.));
+          // Directionality comes from the actual finite emitters and ray paths.
+          // Do not artificially gate the receiver to the lower half.
           energy*=smoothstep(0.,h*.55,edge);
           // Keep only valid finite receiver hits; glass will occlude the covered ones.
           if(max(energy.r,max(energy.g,energy.b))<=0.)hit=vec2(tile.x*3.);
@@ -4691,6 +4692,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform vec2 arcRange;
         uniform float timePhase;
         ${CP_OCEAN_DISPLAY_GLSL}
+        ${CP_OCEAN_VOLUME_GLSL}
         void main(){
           // Normalized Gaussian reconstruction of the sampled irradiance field.
           // Wider support suppresses isolated photon speckles without adding light.
@@ -4703,7 +4705,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             weightSum+=weight;
           }
           core/=weightSum;
-          vec3 irradiance=(core*.72+texture2D(rays,uv).rgb*.28)*3.8;
+          vec3 irradiance=(core*.62+texture2D(rays,uv).rgb*.38)*4.1;
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -4719,7 +4721,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 shadowRGB=vec3(0.);
           float shadowAlpha=0.;
           for(int k=0;k<2;k++){
-            vec2 shift=k==0?vec2(.38,.63)*h*.58:vec2(-.68,-.32)*h*.58;
+            vec2 shift=k==0?vec2(.38,.63)*h*.92:vec2(-.68,-.32)*h*.78;
             vec2 q=p-shift;
             float qa=atan(q.y,q.x);
             float mid=arcRange.x+arcRange.y*.5;
@@ -4727,13 +4729,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float arcDistance=max(0.,delta-arcRange.y*.5)*radius;
             float radialDistance=abs(length(q)-radius);
             float dist=length(vec2(max(0.,radialDistance-h*.86),arcDistance));
-            float coverage=exp(-dist*dist/max(h*h*.14,.001));
-            float penumbra=exp(-dist*dist/max(h*h*.48,.001));
+            float coverage=exp(-dist*dist/max(h*h*.085,.001));
+            float penumbra=exp(-dist*dist/max(h*h*.30,.001));
             float chord=sqrt(max(0.,1.-pow(radialDistance/max(h,1.),2.)));
-            vec3 transmission=exp(log(clamp(color,vec3(.08),vec3(.98)))*chord*.75);
-            float opacity=coverage*(.075+.16*(1.-dot(transmission,vec3(.2126,.7152,.0722))))+penumbra*.026;
+            vec3 transmission=exp(-(cpDyeAbsorption(color)+cpLiquidScatter())*chord*1.35);
+            float opacity=(coverage*(.025+.10*(1.-dot(transmission,vec3(.2126,.7152,.0722))))+penumbra*.012)*(k==0?1.:.72);
             opacity*=smoothstep(receiverRing.x-h*2.2,receiverRing.x-h*1.45,length(p));
-            shadowRGB+=mix(vec3(.19,.27,.39),transmission*.52,.33)*opacity;
+            shadowRGB+=mix(vec3(.30,.40,.54),transmission*.66,.48)*opacity;
             shadowAlpha+=opacity;
           }
           // Tight contact component follows both physical chamber boundaries,
@@ -4743,12 +4745,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float delta=abs(atan(sin(angle-mid),cos(angle-mid)));
           float arcGap=max(0.,delta-arcRange.y*.5)*radius;
           float rimDist=abs(abs(length(p)-radius)-h);
-          float contact=exp(-(rimDist*rimDist+arcGap*arcGap)/max(h*h*.055,.001));
-          float contactOpacity=contact*(.09+.09*smoothstep(-.4,.8,p.y/max(length(p),1.)));
+          float contact=exp(-(rimDist*rimDist+arcGap*arcGap)/max(h*h*.022,.001));
+          float contactOpacity=contact*(.065+.075*smoothstep(-.4,.8,p.y/max(length(p),1.)));
           shadowRGB+=mix(vec3(.16,.23,.34),color*.35,.22)*contactOpacity;
           shadowAlpha+=contactOpacity;
           vec3 shadowColor=shadowRGB/max(shadowAlpha,.0001);
-          shadowAlpha=min(shadowAlpha,.42)*fade;
+          shadowAlpha=min(shadowAlpha,.24)*fade;
           float causticAlpha=(1.-exp(-peak))*fade*mask;
           float alpha=causticAlpha+shadowAlpha*(1.-causticAlpha);
           vec3 composite=(light*causticAlpha+shadowColor*shadowAlpha*(1.-causticAlpha))/max(alpha,.0001);
@@ -4948,24 +4950,24 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float front=dot(d,axis);
             vec2 uv=vec2(dot(d,right),dot(d,vertical))/max(front,.05);
             vec2 edge=abs(uv)-halfSize;
-            return (1.-smoothstep(-.045,.075,max(edge.x,edge.y)))*smoothstep(.02,.12,front);
+            return (1.-smoothstep(-.025,.048,max(edge.x,edge.y)))*smoothstep(.02,.12,front);
           }
           vec3 environment(vec3 direction){
             vec3 d=normalize(direction+vec3(.000001));
-            float key=cpStudioPanel(d,normalize(vec3(-.38,-.63,.69)),vec3(0.,1.,0.),vec2(.48,.12));
-            float rim=cpStudioPanel(d,normalize(vec3(.68,.32,.66)),vec3(0.,1.,0.),vec2(.075,.54));
+            float key=cpStudioPanel(d,normalize(vec3(-.38,-.63,.69)),vec3(0.,1.,0.),vec2(.48,.095));
+            float rim=cpStudioPanel(d,normalize(vec3(.68,.32,.66)),vec3(0.,1.,0.),vec2(.055,.54));
             float floor=cpStudioPanel(d,normalize(vec3(.08,.78,-.62)),vec3(0.,1.,0.),vec2(.60,.24));
             float flag=cpStudioPanel(d,normalize(vec3(.54,-.16,.83)),vec3(0.,1.,0.),vec2(.21,.42));
             vec3 ambient=mix(vec3(.055,.12,.25),vec3(.68,.86,1.),smoothstep(-.60,.72,-d.y));
             ambient*=1.-flag*.76;
             ambient*=.82;
-            return ambient+vec3(1.,.98,.93)*key*2.65+vec3(.61,.91,1.)*rim*3.25+vec3(.75,.94,1.)*floor*.76;
+            return ambient+vec3(1.,.98,.93)*key*3.45+vec3(.61,.91,1.)*rim*4.35+vec3(.75,.94,1.)*floor*.76;
           }
           float cpOceanStudioLight(vec3 direction){
             vec3 d=normalize(direction+vec3(.000001));
-            float key=cpStudioPanel(d,normalize(vec3(-.38,-.63,.69)),vec3(0.,1.,0.),vec2(.48,.12));
-            float rim=cpStudioPanel(d,normalize(vec3(.68,.32,.66)),vec3(0.,1.,0.),vec2(.075,.54));
-            return key*2.65+rim*3.25;
+            float key=cpStudioPanel(d,normalize(vec3(-.38,-.63,.69)),vec3(0.,1.,0.),vec2(.48,.095));
+            float rim=cpStudioPanel(d,normalize(vec3(.68,.32,.66)),vec3(0.,1.,0.),vec2(.055,.54));
+            return key*3.45+rim*4.35;
           }
           // Shared lens focus positions: both the glass and receiver use these
           // same angular sources, so their highlights move together.
@@ -5320,8 +5322,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             transmission=beamTrans;
             vec3 keyDir=normalize(vec3(-.38,-.63,.69));
             vec3 rimDir=normalize(vec3(.68,.32,.66));
-            vec3 keyRadiance=vec3(2.65,2.597,2.4645);
-            vec3 rimRadiance=vec3(1.9825,2.9575,3.25);
+            vec3 keyRadiance=vec3(3.45,3.381,3.2085);
+            vec3 rimRadiance=vec3(2.6535,3.9585,4.35);
             vec3 inScatter=vec3(0.);
             float dsVolume=lightPath*.25;
             for(int vi=0;vi<4;vi++){
@@ -5426,7 +5428,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float studioBand=exp(-pow(abs((dot(reflected,normalize(vec3(-.24,-.58,.78)))-.92)*12.),2.));
             float studioGate=smoothstep(.05,.85,-radial.y);
             col+=vec3(.94,.98,1.)*studioBand*studioGate*(.12+.48*fresnel);
-            col+=vec3(.87,.97,1.)*(spec*.64+spec2*.48+cpOceanStudioLight(reflected)*.42);
+            // Favor finite rectangular source reflections over independent point highlights.
+            col+=vec3(.87,.97,1.)*(spec*.24+spec2*.20+cpOceanStudioLight(reflected)*.49);
             float rim=exp(-pow(abs((abs(u)-.975)*65.),2.));
             float glassWidth=max(2.1,halfW*.185);
             float shellEdge=exp(-pow(abs((sdf+.48)/max(.72,halfW*.029)),2.));
