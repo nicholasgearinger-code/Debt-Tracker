@@ -4350,7 +4350,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // Scene storage is linear and premultiplied; never apply alpha twice.
           vec3 straight=c.rgb/max(c.a,.0001);
           float p=max(straight.r,max(straight.g,straight.b));
-          return c.rgb*smoothstep(.85,2.0,p)*.15;
+          return c.rgb*smoothstep(.80,1.85,p)*.20;
         }
         void main(){
           if(mode<.5){
@@ -4367,7 +4367,21 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             gl_FragColor=vec4(c,1.);return;
           }
           vec4 src=texture2D(scene,uv);
-          vec3 b=texture2D(smallBloom,uv).rgb*.62+texture2D(wideBloom,uv).rgb*.26;
+          // 21.5: edge-aware HDR reconstruction in premultiplied linear space.
+          // Preserve alpha silhouettes and large radiance transitions.
+          vec3 center=src.rgb/max(src.a,.0001);
+          float lum=dot(center,vec3(.2126,.7152,.0722));
+          vec3 sum=src.rgb;float total=1.;
+          for(int j=0;j<8;j++){
+            float a=float(j)*.78539816;
+            vec4 tap=texture2D(scene,uv+vec2(cos(a),sin(a))*sourceTexel*1.5);
+            vec3 c=tap.rgb/max(tap.a,.0001);
+            float l=dot(c,vec3(.2126,.7152,.0722));
+            float w=.48*exp(-abs(l-lum)/(.12+.30*lum))*exp(-length(c-center)/(.25+.4*length(center)))*exp(-abs(tap.a-src.a)*18.);
+            sum+=tap.rgb*w;total+=w;
+          }
+          src.rgb=sum/total;
+          vec3 b=texture2D(smallBloom,uv).rgb*.78+texture2D(wideBloom,uv).rgb*.36;
           float bloomAlpha=clamp(max(b.r,max(b.g,b.b))*.8,0.,.35);
           float a=src.a+(1.-src.a)*bloomAlpha;
           vec3 color=cpDisplay((src.rgb+b)/max(a,.0001));
@@ -5768,7 +5782,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             for(int sampleIndex=0;sampleIndex<3;sampleIndex++){
               vec3 pos=p,dir=d,weight=vec3(1.);
               float medium=cpTraceSigned(pos,anchor,offset,clock,flow)>0.?1.333:1.;
-              vec2 seed=vec2(floor(gl_FragCoord.x*.5),floor(gl_FragCoord.y*.5))+float(sampleIndex)*vec2(17.31,43.19);
+              // Shared stratified sequence across neighboring pixels avoids pixelwise salt-and-pepper noise.
+              vec2 seed=vec2(17.31,43.19)*float(sampleIndex)+vec2(3.17,9.41);
               for(int bounce=0;bounce<7;bounce++){
                 bool glass=medium>1.4;
                 bool wet=medium>1.2&&!glass;
@@ -5796,7 +5811,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 float eta=medium/nextIndex;
                 float F=cpDielectric(-dot(dir,n),eta);
                 vec3 transmitted=refract(dir,n,eta);
-                bool reflectEvent=dot(transmitted,transmitted)<.0001||cpPathRandom(seed,float(bounce))<F;
+                float xi=fract((float(sampleIndex)+.5)/3.+cpPathRandom(vec2(3.17,9.41),float(bounce)));
+                bool reflectEvent=dot(transmitted,transmitted)<.0001||xi<F;
                 if(reflectEvent){
                   dir=reflect(dir,n);
                 }else{
@@ -6366,7 +6382,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 newWater=traced*exp(-extinction*thickness*.16)+inScatter+surfaceFocused*wet;
               // Preserve smooth transmitted body radiance; use bounded ray transport for detail.
               vec3 opticalDetail=clamp(newWater-water,-water*.35,vec3(2.));
-              water+=opticalDetail*.42*confidence;
+              water+=opticalDetail*.28*confidence;
             }
             if(uPhotonReady>.5){
               vec2 uv=vec2(.5+p.x/(2.*uPhotonExtent),.5-p.y/(2.*uPhotonExtent));
