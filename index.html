@@ -3993,12 +3993,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     let cpOcean3DGPU=null,cpOcean3DDisabled=false;
     // Phase 14.1: indexed closed chamber mesh. Coordinates use CSS-pixel geometry
     // centered at the chart origin, with actual positive/negative depth.
+    // 17.2: softly squared optical cross section with broad polished faces
+    // and continuous curved shoulders. Normals are derived from mesh tangents.
     function cpOceanChamberMesh(radius,half,start,span){
       const full=span>=Math.PI*2-.001;
-      const rows=Math.max(12,Math.min(112,Math.ceil(span*radius/2.5)));
-      const sides=32;
+      const rows=Math.max(16,Math.min(128,Math.ceil(span*radius/2.1))),sides=48;
       const corner=Math.min(half*.48,span*radius*.20);
-      const vertices=[],indices=[],normals=[];
+      const vertices=new Float32Array((rows+1)*sides*3),normals=new Float32Array(vertices.length),indices=[];
+      const exponent=.84;
+      const signedPow=(x,e)=>Math.sign(x)*Math.pow(Math.abs(x),e);
       for(let j=0;j<=rows;j++){
         const theta=span*j/rows,a=start+theta;
         const end=full?half:Math.min(theta,span-theta)*radius;
@@ -4007,22 +4010,33 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const cap=full?1:Math.sqrt(Math.max(0,1-Math.pow(Math.max(0,1-end/Math.max(corner,.001)),2)));
         for(let k=0;k<sides;k++){
           const phase=k/sides*Math.PI*2;
-          const r=radius+width*Math.cos(phase);
-          vertices.push(r*Math.cos(a),r*Math.sin(a),half*.76*cap*Math.sin(phase));
-          // Elliptical cross-section normal; end caps tilt toward the sealed end.
-          const endTilt=full?0:Math.max(0,1-end/Math.max(corner,.001))*(j<rows*.5?-1:1);
-          const nr=Math.cos(phase)/Math.max(width/half,.05),nz=Math.sin(phase)/Math.max(.76*cap,.12);
-          const nx=nr*Math.cos(a)-endTilt*Math.sin(a),ny=nr*Math.sin(a)+endTilt*Math.cos(a);
-          const length=Math.hypot(nx,ny,nz)||1;normals.push(nx/length,ny/length,nz/length);
+          const r=radius+width*signedPow(Math.cos(phase),exponent);
+          const i=(j*sides+k)*3;
+          vertices[i]=r*Math.cos(a);vertices[i+1]=r*Math.sin(a);
+          vertices[i+2]=half*.76*cap*signedPow(Math.sin(phase),exponent);
         }
+      }
+      for(let j=0;j<=rows;j++)for(let k=0;k<sides;k++){
+        const i=(j*sides+k)*3;
+        const j0=full?(j===0||j===rows?rows-1:j-1):Math.max(0,j-1);
+        const j1=full?(j===0||j===rows?1:j+1):Math.min(rows,j+1);
+        const k0=(k+sides-1)%sides,k1=(k+1)%sides;
+        const a=(j0*sides+k)*3,b=(j1*sides+k)*3,c=(j*sides+k0)*3,d=(j*sides+k1)*3;
+        const ux=vertices[b]-vertices[a],uy=vertices[b+1]-vertices[a+1],uz=vertices[b+2]-vertices[a+2];
+        const vx=vertices[d]-vertices[c],vy=vertices[d+1]-vertices[c+1],vz=vertices[d+2]-vertices[c+2];
+        let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+        let len=Math.hypot(nx,ny,nz);
+        if(len<.000001){
+          const angle=start+span*j/rows,phase=k/sides*Math.PI*2;
+          nx=Math.cos(angle)*Math.cos(phase);ny=Math.sin(angle)*Math.cos(phase);nz=Math.sin(phase)/.76;len=Math.hypot(nx,ny,nz);
+        }
+        normals[i]=nx/len;normals[i+1]=ny/len;normals[i+2]=nz/len;
       }
       for(let j=0;j<rows;j++)for(let k=0;k<sides;k++){
         const i=j*sides+k,n=j*sides+(k+1)%sides;
         indices.push(i,n,i+sides,n,n+sides,i+sides);
       }
-      // End rows collapse to a line at zero depth, closing both ends.
-      // Full circles duplicate their first ring at the seam.
-      return {vertices:new Float32Array(vertices),normals:new Float32Array(normals),indices:new Uint16Array(indices)};
+      return {vertices,normals,indices:new Uint16Array(indices)};
     }
     // Phase 14.3: independently animated free-surface geometry in x/depth.
     // The shell is unchanged; the existing volume remains the transmission underlay.
@@ -5113,7 +5127,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float endBend=full?0.:clamp(1.-endDist/max(halfW*.8,1.),0.,1.);
             float endSign=theta<span*.5?-1.:1.;
             vec2 tangent=vec2(-radial.y,radial.x);
-            vec3 normal=normalize(vec3(radial*u+tangent*endSign*endBend*.85,z));
+            // Implicit superellipse gradient, consistent with the polished mesh.
+            float bevelPower=2./.84;
+            float faceDepth=pow(max(.001,1.-pow(abs(u),bevelPower)),1./bevelPower);
+            float normalR=sign(u)*pow(abs(u),bevelPower-1.);
+            float normalZ=pow(faceDepth,bevelPower-1.)/.76;
+            vec3 normal=normalize(vec3(radial*normalR+tangent*endSign*endBend*.85,normalZ));
             vec3 view=vec3(0.,0.,1.);
             vec3 reflected=reflect(-view,normal);
             vec3 refracted=refract(-view,normal,1./1.333);
@@ -5353,9 +5372,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             col+=vec3(.94,.98,1.)*studioBand*studioGate*(.12+.48*fresnel);
             col+=vec3(.87,.97,1.)*(spec*.64+spec2*.48+cpOceanStudioLight(reflected)*.42);
             float rim=exp(-pow(abs((abs(u)-.975)*65.),2.));
-            float glassWidth=max(2.1,halfW*.165);
-            float shellEdge=exp(-pow(abs((sdf+.48)/.90),2.));
-            float shellInner=exp(-pow(abs((sdf+glassWidth)/.85),2.));
+            float glassWidth=max(2.1,halfW*.185);
+            float shellEdge=exp(-pow(abs((sdf+.48)/max(.72,halfW*.029)),2.));
+            float shellInner=exp(-pow(abs((sdf+glassWidth)/max(.72,halfW*.032)),2.));
             float bevelBody=exp(-pow(abs((sdf+glassWidth*.50)/max(glassWidth*.47,1.)),2.));
             float bevelLight=.30+.70*pow(.5+.5*cos(angle+2.1),2.);
             float meniscus=exp(-frontPlane*frontPlane*1050.)*cavity;
