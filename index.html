@@ -3685,7 +3685,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       if(elapsed<1000)return;
       const fps=f.count*1000/elapsed;
       const tier=['Performance','Balanced','High','Ultra'][chart._cpOpticalQuality??1];
-      meter.textContent=Math.round(fps)+' FPS · '+tier+' · '+(1000/Math.max(fps,.01)).toFixed(0)+' ms/frame'+((chart._cpOpticalQuality??1)===0?' · '+Math.round((chart._cpMaterialScale??.45)*100)+'% res':'');
+      meter.textContent=Math.round(fps)+' FPS · '+tier+' · '+(1000/Math.max(fps,.01)).toFixed(0)+' ms/frame'+((chart._cpOpticalQuality??1)===0?' · '+Math.round((chart._cpMaterialScale??.40)*100)+'% res':'');
       meter.dataset.speed=fps>=28?'good':fps>=18?'mid':'low';
       chart.canvas.dataset.fps=fps.toFixed(1);
       f.start=now;f.count=0;
@@ -3726,7 +3726,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             // Tune camera resolution independently of photon transport, using sustained frame timing.
             if((chart._cpOpticalQuality??1)===0&&chart._cpDrawCount%60===0){
-              const current=chart._cpMaterialScale??.45;
+              const current=chart._cpMaterialScale??.40;
               const levels=[.35,.40,.45,.50,.55];
               const ix=levels.indexOf(current);
               if(chart._cpFrameInterval>38||chart._cpDrawMs>29){
@@ -3736,7 +3736,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 if(chart._cpResolutionHeadroom>=3){chart._cpMaterialScale=levels[Math.min(levels.length-1,ix+1)];chart._cpResolutionHeadroom=0;}
               }else chart._cpResolutionHeadroom=0;
             }
-            chart.canvas.dataset.materialScale=String(chart._cpMaterialScale??.45);
+            chart.canvas.dataset.materialScale=String(chart._cpMaterialScale??.40);
             chart.canvas.dataset.opticalQuality=String(chart._cpOpticalQuality);
             chart.canvas.dataset.drawMs=chart._cpDrawMs.toFixed(1);
             cpWaterFPS(chart,performance.now());
@@ -6785,7 +6785,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const scale=1+Math.min(5,t*.20)*bulge/Math.max(ro,1);
         // Shared GPU tile, capped at 1.5x CSS pixels to protect mobile fill rate.
         const quality=chart._cpOpticalQuality??1;
-        const materialScale=chart._cpMaterialScale??.45;
+        const materialScale=chart._cpMaterialScale??.40;
         const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[projection?.28:materialScale,.48,.85,1][quality];
         const extent=Math.ceil(ro*scale+t*(projection ? 1.15 : (gpu.hdr ? .27 : 0))+3),size=Math.ceil(extent*2*dpr);
         if(size>1024)return false;
@@ -6963,6 +6963,46 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       }catch(e){try{gpu.gl.bindFramebuffer(gpu.gl.FRAMEBUFFER,null);}catch(_){}cpOcean3DDisabled=true;cpOcean3DGPU=null;return false;}
     }
 
+    // Phase 23.4: display-resolution glass silhouette. The expensive
+    // transmitted liquid and photon field remain in their original tiles.
+    function cpOceanCrispRim(chart,arc,index,ctx){
+      const {x,y,innerRadius:ri,outerRadius:ro,startAngle:a,endAngle:b}=arc;
+      const t=ro-ri,mid=(ro+ri)*.5,span=b-a;
+      if(![x,y,ri,ro,a,b].every(Number.isFinite)||t<2||span<=0)return;
+      const scale=1+Math.min(5,t*.20)*(chart._cpWaterBulge?.[index]||0)/Math.max(ro,1);
+      const gap=span>=Math.PI*2-.0001?0:Math.min(span*.12,1.6/Math.max(mid,1));
+      const start=a+gap,end=b-gap;
+      if(end<=start)return;
+      const half=t*.5*scale,radius=mid*scale;
+      // Match the rounded chamber footprint, without a second hard white outline.
+      const round=Math.min(half*.48,(end-start)*radius*.20);
+      const inset=Math.min((end-start)*.22,round/Math.max(radius,1));
+      const p=new Path2D();
+      const point=(r,v)=>[x+r*Math.cos(v),y+r*Math.sin(v)];
+      const outer=radius+half,inner=Math.max(.1,radius-half);
+      if(span>=Math.PI*2-.0001){
+        p.arc(x,y,outer,0,Math.PI*2);p.moveTo(x+inner,y);p.arc(x,y,inner,0,Math.PI*2,true);
+      }else{
+        p.arc(x,y,outer,start+inset,end-inset);
+        p.quadraticCurveTo(...point(outer,end),...point(outer-round,end));
+        p.lineTo(...point(inner+round,end));
+        p.quadraticCurveTo(...point(inner,end),...point(inner,end-inset));
+        p.arc(x,y,inner,end-inset,start+inset,true);
+        p.quadraticCurveTo(...point(inner,start),...point(inner+round,start));
+        p.lineTo(...point(outer-round,start));
+        p.quadraticCurveTo(...point(outer,start),...point(outer,start+inset));
+        p.closePath();
+      }
+      ctx.save();
+      ctx.lineWidth=.85;ctx.lineJoin='round';
+      const g=ctx.createLinearGradient(x-radius*.65,y-radius,x+radius*.55,y+radius);
+      g.addColorStop(0,'rgba(255,255,255,.55)');
+      g.addColorStop(.38,'rgba(225,250,255,.15)');
+      g.addColorStop(.68,'rgba(39,81,120,.12)');
+      g.addColorStop(1,'rgba(221,248,255,.36)');
+      ctx.strokeStyle=g;ctx.stroke(p);
+      ctx.restore();
+    }
     const cpPrismChartFinish={
       id:'cpPrismChartFinish',
       beforeDatasetDraw(chart,args){
@@ -6973,8 +7013,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           if(!arc._cpOriginalDraw){
             arc._cpOriginalDraw=arc.draw;
             arc.draw=function(ctx){
-              ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.globalAlpha*=cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
-              try{if(!cpOcean3DArc(chart,this,i,ctx))return cpPureWaterArc(chart,this,i,ctx);}finally{ctx.restore();}
+              ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='medium';ctx.globalAlpha*=cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
+              try{if(!cpOcean3DArc(chart,this,i,ctx))return cpPureWaterArc(chart,this,i,ctx);if((chart._cpOpticalQuality??1)===0)cpOceanCrispRim(chart,this,i,ctx);}finally{ctx.restore();}
             };
           }
         });
