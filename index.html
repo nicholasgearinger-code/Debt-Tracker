@@ -3741,7 +3741,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.4 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms'+rates;
+      panel.textContent='PHASE 26.5 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -7067,6 +7067,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         uniform vec4 liveGeometryInfo;
         uniform float liveSpecularSplit;
         uniform float dedicatedLighting;
+        uniform vec4 neighborLightA,neighborLightB;
+        uniform vec4 neighborEnds;
         // Low-cost finite-light response of a moving capillary surface.
         // Crossfade receiver radiance on the GPU, synchronized to the visible
         // receiver transition rather than switching the texture at its end.
@@ -7215,6 +7217,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         // Phase 26.4: bounded single scattering through the live liquid column.
         // The cross-section chord approximates the optical path in the glass.
+        // Phase 26.5: two local boundary emitters approximate colored
+        // single-bounce transport from neighboring liquid chambers.
+        vec3 neighborTransport(vec2 p,vec3 base,float coverage){
+          float h=max(1.,liveGeometryInfo.y),mid=liveGeometryInfo.x-h;
+          vec2 a=neighborEnds.xy*mid,b=neighborEnds.zw*mid;
+          vec2 da=a-p,db=b-p;
+          float wa=1./(1.+dot(da,da)/(h*h*.85));
+          float wb=1./(1.+dot(db,db)/(h*h*.85));
+          vec3 dye=clamp(base,vec3(.08),vec3(1.));
+          vec3 sigma=mix(vec3(.9),vec3(.15),dye);
+          vec3 incoming=neighborLightA.rgb*neighborLightA.a*wa+neighborLightB.rgb*neighborLightB.a*wb;
+          return clamp(incoming*exp(-sigma*.55)*coverage*.09,vec3(0.),vec3(.09));
+        }
         vec3 dedicatedVolume(vec2 p,vec3 base,float coverage){
           float halfWidth=max(1.,liveGeometryInfo.y);
           float mid=liveGeometryInfo.x-halfWidth;
@@ -7363,7 +7378,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }else rgb=clamp(rgb+vec3(.94,.97,1.)*delta*mask*.18,0.,1.);
             if(dedicatedLighting>.5&&liveGeometryInfo.w>.5&&liveSpecularSplit>.01&&interior>.005){
               vec3 volume=dedicatedVolume(p,rgb,interior*liveSpecularSplit);
-              rgb=sqrt(clamp(rgb*rgb+volume*.55,0.,1.));
+              vec3 exchanged=neighborTransport(p,rgb,interior*liveSpecularSplit);
+              rgb=sqrt(clamp(rgb*rgb+volume*.55+exchanged,0.,1.));
             }
             // Reuse actual receiver radiance. Evaluate a differential spatial
             // response rather than add a second copy of baked illumination.
@@ -7424,7 +7440,20 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       catch(e){gl.deleteShader(vs);if(warp){gpu.batchMotionFailed=true;return cpOceanBatchProgram(gpu,false);}throw e;}
       const p=gl.createProgram();gl.attachShader(p,vs);gl.attachShader(p,fs);gl.linkProgram(p);gl.deleteShader(vs);gl.deleteShader(fs);
       if(!gl.getProgramParameter(p,gl.LINK_STATUS)){gl.deleteProgram(p);if(warp){gpu.batchMotionFailed=true;return cpOceanBatchProgram(gpu,false);}throw Error('Chamber composite link failed');}
-      return gpu[key]={p,warp,pos:gl.getAttribLocation(p,'p'),sampler:gl.getUniformLocation(p,'tile'),history:gl.getUniformLocation(p,'history'),blend:gl.getUniformLocation(p,'blend'),motion:gl.getUniformLocation(p,'motionField'),enabled:gl.getUniformLocation(p,'motionEnabled'),strength:gl.getUniformLocation(p,'strength'),confidence:gl.getUniformLocation(p,'confidence'),maxUV:gl.getUniformLocation(p,'maxUV'),opticalGeom:gl.getUniformLocation(p,'opticalGeom'),opticalClock:gl.getUniformLocation(p,'opticalClock'),indirectReceiver:gl.getUniformLocation(p,'indirectReceiver'),previousIndirectReceiver:gl.getUniformLocation(p,'previousIndirectReceiver'),receiverBlend:gl.getUniformLocation(p,'receiverBlend'),indirectBounds:gl.getUniformLocation(p,'indirectBounds'),indirectMotion:gl.getUniformLocation(p,'indirectMotion'),indirectLanding:gl.getUniformLocation(p,'indirectLanding'),indirectReady:gl.getUniformLocation(p,'indirectReady'),liveGeometry:gl.getUniformLocation(p,'liveGeometry'),liveGeometryInfo:gl.getUniformLocation(p,'liveGeometryInfo'),liveSpecularSplit:gl.getUniformLocation(p,'liveSpecularSplit'),dedicatedLighting:gl.getUniformLocation(p,'dedicatedLighting')};
+      return gpu[key]={p,warp,pos:gl.getAttribLocation(p,'p'),sampler:gl.getUniformLocation(p,'tile'),history:gl.getUniformLocation(p,'history'),blend:gl.getUniformLocation(p,'blend'),motion:gl.getUniformLocation(p,'motionField'),enabled:gl.getUniformLocation(p,'motionEnabled'),strength:gl.getUniformLocation(p,'strength'),confidence:gl.getUniformLocation(p,'confidence'),maxUV:gl.getUniformLocation(p,'maxUV'),opticalGeom:gl.getUniformLocation(p,'opticalGeom'),opticalClock:gl.getUniformLocation(p,'opticalClock'),indirectReceiver:gl.getUniformLocation(p,'indirectReceiver'),previousIndirectReceiver:gl.getUniformLocation(p,'previousIndirectReceiver'),receiverBlend:gl.getUniformLocation(p,'receiverBlend'),indirectBounds:gl.getUniformLocation(p,'indirectBounds'),indirectMotion:gl.getUniformLocation(p,'indirectMotion'),indirectLanding:gl.getUniformLocation(p,'indirectLanding'),indirectReady:gl.getUniformLocation(p,'indirectReady'),liveGeometry:gl.getUniformLocation(p,'liveGeometry'),liveGeometryInfo:gl.getUniformLocation(p,'liveGeometryInfo'),liveSpecularSplit:gl.getUniformLocation(p,'liveSpecularSplit'),dedicatedLighting:gl.getUniformLocation(p,'dedicatedLighting'),neighborLightA:gl.getUniformLocation(p,'neighborLightA'),neighborLightB:gl.getUniformLocation(p,'neighborLightB'),neighborEnds:gl.getUniformLocation(p,'neighborEnds')};
+    }
+    function cpNeighborLight(arc,color){
+      const sim=arc?._cpNonlinearLiquid;
+      if(!arc||!sim?.eta||!sim.active||arc.endAngle-arc.startAngle<=.001)return [0,0,0,0];
+      let energy=0,n=0;
+      for(let i=0;i<sim.eta.length;i++){
+        if(!sim.active[i])continue;
+        const j=i+1;
+        const slope=j<sim.eta.length&&sim.active[j]?Math.abs(sim.eta[j]-sim.eta[i]):0;
+        energy+=Math.min(1.2,.65+slope*2+Math.abs(sim.eta[i])*.45);n++;
+      }
+      const v=parseInt(color.slice(1),16);
+      return [Math.pow(((v>>16)&255)/255,2),Math.pow(((v>>8)&255)/255,2),Math.pow((v&255)/255,2),n?energy/n:0];
     }
     function cpOceanBatchDraw(chart,arcs,ctx){
       const gpu=cpOcean3DCreate(),selected=chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex;
@@ -7440,6 +7469,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         let geometryCount=0;
         cpProfileStage('liveGeometry',()=>{for(const item of batch.items)if(cpOceanGeometryUpdate(gpu,item.tile,item.arc,chart._cpOpticalFrameTime))geometryCount++;});
         chart.canvas.dataset.liveGeometry=geometryCount+'/'+batch.items.length;
+        const palette=chart.canvas.id==='debtChart'?CP_OCEAN_DEBT_COLORS:CP_OCEAN_BUDGET_COLORS;
+        const neighbors=arcs.map((a,i)=>({a,light:cpNeighborLight(a,palette[i%palette.length])})).filter(v=>v.a.endAngle-v.a.startAngle>.001);
+        const neighborIndex=new Map(neighbors.map((v,i)=>[v.a,i]));
         const dpr=Math.min(chart.currentDevicePixelRatio||1,2048/Math.max(chart.width,chart.height))*(chart._cpMaterialScale??1);
         const w=Math.max(1,Math.ceil(chart.width*dpr)),h=Math.max(1,Math.ceil(chart.height*dpr));
         if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;
@@ -7468,6 +7500,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             gl.uniform4f(program.liveGeometryInfo,a.outerRadius,(a.outerRadius-a.innerRadius)*.5,a._cpGravity?.level||0,geometryReady?1:0);
             gl.uniform1f(program.liveSpecularSplit,geometryReady?(t.previousSpecularSplit??0)*(1-f)+(t.specularSplit??0)*f:0);
             gl.uniform1f(program.dedicatedLighting,chart._cpDedicatedLighting===false?0:1);
+            const ni=neighborIndex.get(a),nn=neighbors.length;
+            const prev=nn>1&&ni!==undefined?neighbors[(ni+nn-1)%nn].light:[0,0,0,0];
+            const next=nn>1&&ni!==undefined?neighbors[(ni+1)%nn].light:[0,0,0,0];
+            gl.uniform4fv(program.neighborLightA,prev);gl.uniform4fv(program.neighborLightB,next);
+            gl.uniform4f(program.neighborEnds,Math.cos(a.startAngle),-Math.sin(a.startAngle),Math.cos(a.endAngle),-Math.sin(a.endAngle));
             gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,geometryReady?t.geometryTex:t.tex);
             gl.uniform4f(program.opticalGeom,(a.x-item.dx)/item.dw,1-(a.y-item.dy)/item.dh,item.dw,item.dh);
             const now=(chart._cpOpticalFrameTime*.001)%300;
@@ -7495,7 +7532,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         for(const [i,t] of batch.tiles)if(i>=arcs.length){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);gl.deleteTexture(t.historyTex);gl.deleteFramebuffer(t.historyFb);if(t.motionTex)gl.deleteTexture(t.motionTex);if(t.geometryTex)gl.deleteTexture(t.geometryTex);batch.tiles.delete(i);}
         cpProfileRate(chart,'geometry',geometryCount);
         if(program.warp)cpProfileRate(chart,'optics',batch.items.filter(item=>item.tile.geometryReady&&!!item.tile.geometryTex).length);
-        chart.canvas.dataset.chamberPipeline='gpu-batch';chart.canvas.dataset.motionMode=program.warp?(chart._cpDedicatedLighting===false?'split live optical lighting':'dedicated live surface + transmission + volume'):'blend fallback';chart.canvas.dataset.motionFields=String(batch.items.filter(i=>i.tile.motionValid).length)+'/'+batch.items.length;return true;
+        chart.canvas.dataset.chamberPipeline='gpu-batch';chart.canvas.dataset.motionMode=program.warp?(chart._cpDedicatedLighting===false?'split live optical lighting':'dedicated live surface + transmission + volume + exchange'):'blend fallback';chart.canvas.dataset.motionFields=String(batch.items.filter(i=>i.tile.motionValid).length)+'/'+batch.items.length;return true;
       }catch(e){chart._cpBatchDisabled=true;chart.canvas.dataset.chamberPipeline='fallback';console.warn('ClearPath GPU batch fallback',e);return false;}
       finally{chart._cpBatchActive=null;gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE0);}
     }
