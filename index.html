@@ -3730,7 +3730,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const sorted=list.map(p=>p.cpu).sort((a,b)=>a-b);
       const p95=sorted[Math.ceil(sorted.length*.95)-1];
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 24.7.4 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
+      panel.textContent='PHASE 24.7.5 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -5327,6 +5327,21 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.clear(gl.COLOR_BUFFER_BIT);gl.uniform1f(c.r.receiverMode,1);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(c.resolvePos);
         if(gl.getError()!==gl.NO_ERROR)throw Error('Caustic light draw failed');
         ctx.save();ctx.globalCompositeOperation='screen';cpProfileStage('receiverCopy',()=>ctx.drawImage(canvas,0,canvas.height-size,size,size,x-extent,y-extent,extent*2,extent*2));ctx.restore();
+        // Retain only the light projection, never the contact shadow, for
+        // motion-guided presentation between expensive receiver updates.
+        if((chart._cpOpticalQuality??1)===0){
+          try{
+            let light=arc._cpCausticLight;
+            if(!light||light.owner!==gpu)light=arc._cpCausticLight={owner:gpu,canvas:document.createElement('canvas')};
+            const lc=light.canvas;
+            if(lc.width!==size)lc.width=size;if(lc.height!==size)lc.height=size;
+            const cc=lc.getContext('2d');cc.globalCompositeOperation='copy';
+            cc.drawImage(canvas,0,canvas.height-size,size,size,0,0,size,size);
+            light.x=x-extent;light.y=y-extent;light.w=extent*2;light.h=extent*2;
+            light.time=chart._cpOpticalFrameTime??performance.now();
+            light.motion=cpReceiverMotion(arc,light.time);
+          }catch(e){arc._cpCausticLight=null;}
+        }
         // Separate submerged irradiance atlas, cached for the following camera pass.
         let atlas=arc._cpPhotonAtlas;
         if(!atlas||atlas.owner!==c){atlas=arc._cpPhotonAtlas={owner:c,tex:gl.createTexture(),n:0};}
@@ -7090,6 +7105,32 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const gain=half*.12*(1-age*.7);
       return [Math.max(-2,Math.min(2,sx/w*gain)),Math.max(-2,Math.min(2,sy/w*gain))];
     }
+    // Phase 24.7.5: conservative light-only temporal advection.
+    // The cached receiver remains authoritative; this adds a small moving
+    // fraction of the actual projected photon field, not a painted flare.
+    function cpCausticMotionPresent(chart,arcs,ctx,gpu){
+      if((chart._cpOpticalQuality??1)!==0||cpWaterMotion.matches||chart._cpFocusFrame||chart._cpWaterGlintFrame)return;
+      const now=chart._cpOpticalFrameTime??performance.now();
+      let count=0;
+      ctx.save();
+      try{
+        ctx.globalCompositeOperation='screen';
+        for(let i=0;i<arcs.length;i++){
+          const arc=arcs[i],l=arc._cpCausticLight;
+          if(!l||l.owner!==gpu||!l.canvas.width)continue;
+          const elapsed=Math.max(0,Math.min(.5,(now-l.time)*.001));
+          const m=cpReceiverMotion(arc,now),old=l.motion||[0,0];
+          const dx=Math.max(-2,Math.min(2,(m[0]-old[0])*1.2+m[0]*elapsed));
+          const dy=Math.max(-2,Math.min(2,(m[1]-old[1])*1.2+m[1]*elapsed));
+          // Keep stationary contact shadows and the original receiver intact.
+          // Fade the correction in after each photon update.
+          const fade=Math.min(1,elapsed*7);
+          ctx.globalAlpha=.13*fade*cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
+          ctx.drawImage(l.canvas,l.x+dx,l.y+dy,l.w,l.h);count++;
+        }
+      }finally{ctx.restore();}
+      chart.canvas.dataset.causticMotion=String(count);
+    }
     function cpOcean3DArc(chart,arc,index,ctx,projection=false){
       const {x,y,innerRadius:ri,outerRadius:ro,startAngle,endAngle}=arc;
       const span=endAngle-startAngle,t=ro-ri,mid=(ro+ri)/2;
@@ -7473,6 +7514,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             else if(receiver?.owner===gpu&&receiver.ready){gpu.receiverTexture=receiver.texture;gpu.receiverChart=chart;gpu.receiverReady=true;}
             else cpProfileStage('upload',()=>cpOceanCaptureReceiver(chart,gpu));
           }
+          cpProfileStage('causticMotion',()=>cpCausticMotionPresent(chart,arcs,ctx,gpu));
           chart.canvas.dataset.receiverInterval=String(interval);
         }
       },
