@@ -6743,7 +6743,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const scale=1+Math.min(5,t*.20)*bulge/Math.max(ro,1);
         // Shared GPU tile, capped at 1.5x CSS pixels to protect mobile fill rate.
         const quality=chart._cpOpticalQuality??1;
-        const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[.52,.70,.85,1][quality];
+        const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[.28,.48,.85,1][quality];
         const extent=Math.ceil(ro*scale+t*(projection ? 1.15 : (gpu.hdr ? .27 : 0))+3),size=Math.ceil(extent*2*dpr);
         if(size>1024)return false;
         if(canvas.width!==size||canvas.height!==size){canvas.width=size;canvas.height=size;}
@@ -6786,7 +6786,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const mean=sum/samples,variance=Math.max(0,sumSq/samples-mean*mean);
         const half=t*.5,baseRadius=mid+half*(-.56);
         const corrected=(Math.sqrt(Math.max(0,baseRadius*baseRadius-half*half*variance))-mid)/Math.max(half,.001)-mean;
-        const useHDR=!projection&&!!gpu.hdr&&cpOceanHDRTargets(gl,gpu.hdr,size);
+        const useHDR=!projection&&quality>=1&&!!gpu.hdr&&cpOceanHDRTargets(gl,gpu.hdr,size);
         gl.bindFramebuffer(gl.FRAMEBUFFER,useHDR?gpu.hdr.targets.scene.fb:null);
         gl.viewport(0,0,size,size);gl.disable(gl.BLEND);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
@@ -6840,7 +6840,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         const liquidField=snapshot.field,waterTexture=snapshot.texture;
         gpu.currentWater=waterTexture;
-        const atlas=arc._cpPhotonAtlas;gl.useProgram(program);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,atlas?.tex||gpu.receiverTexture||null);gl.uniform1i(loc.uPhotonAtlas,5);gl.uniform1f(loc.uPhotonReady,!projection&&atlas?.ready&&atlas.frame===chart._cpOpticalFrameId&&gpu.caustics===atlas.owner?1:0);gl.uniform1f(loc.uPhotonExtent,(atlas?.extent||extent)*pixelScale);gl.uniform1f(loc.uPhotonTexel,1/Math.max(1,atlas?.n||1));gl.activeTexture(gl.TEXTURE0);
+        const atlas=arc._cpPhotonAtlas;gl.useProgram(program);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,atlas?.tex||gpu.receiverTexture||null);gl.uniform1i(loc.uPhotonAtlas,5);gl.uniform1f(loc.uPhotonReady,!projection&&atlas?.ready&&(atlas.frame===chart._cpOpticalFrameId||(quality<2&&chart._cpReceiverCache?.valid))&&gpu.caustics===atlas.owner?1:0);gl.uniform1f(loc.uPhotonExtent,(atlas?.extent||extent)*pixelScale);gl.uniform1f(loc.uPhotonTexel,1/Math.max(1,atlas?.n||1));gl.activeTexture(gl.TEXTURE0);
         chart.canvas.dataset.liquidEngine=waterTexture?'gpu-ray-transport':(motion?'legacy-fallback':'reduced-motion');
         gl.bindFramebuffer(gl.FRAMEBUFFER,useHDR?gpu.hdr.targets.scene.fb:null);gl.viewport(0,0,size,size);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,waterTexture||gpu.receiverTexture||null);gl.uniform1i(loc.uGPUWater,4);gl.uniform1f(loc.uGPUWaterReady,waterTexture?1:0);gl.activeTexture(gl.TEXTURE0);
@@ -6925,15 +6925,35 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         ctx.save();ctx.beginPath();ctx.arc(x,y,(outerRadius+innerRadius)/2,0,Math.PI*2);
         ctx.lineWidth=Math.max(1,outerRadius-innerRadius);ctx.strokeStyle='rgba(150,175,200,.08)';ctx.stroke();ctx.restore();
         // Draw receiver illumination before the glass, never over adjacent segments.
-        if(cpOcean3DCreate()){
-          ctx.save();
-          try{
-            arcs.forEach((segment,i)=>{
-              ctx.globalAlpha=cpPrismFocusAlpha(chart,i,chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex);
-              cpOcean3DArc(chart,segment,i,ctx,true);
-            });
-          }finally{ctx.restore();}
-          cpOceanCaptureReceiver(chart,cpOcean3DCreate());
+        const gpu=cpOcean3DCreate();
+        if(gpu){
+          const quality=chart._cpOpticalQuality??1;
+          const selected=chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex;
+          const key=[chart.canvas.width,chart.canvas.height,quality,selected,...arcs.map(a=>[a.x,a.y,a.innerRadius,a.outerRadius,a.startAngle,a.endAngle].map(v=>Math.round(v*1000)).join(':'))].join('|');
+          let cache=chart._cpReceiverCache;
+          if(!cache||cache.owner!==gpu){cache=chart._cpReceiverCache={owner:gpu,canvas:document.createElement('canvas'),valid:false};}
+          const interval=[320,160,0,0][quality];
+          if(!cache.valid||cache.key!==key||chart._cpOpticalFrameTime-cache.time>=interval){
+            cache.valid=false;
+            ctx.save();
+            try{
+              arcs.forEach((segment,i)=>{
+                ctx.globalAlpha=cpPrismFocusAlpha(chart,i,selected);
+                cpOcean3DArc(chart,segment,i,ctx,true);
+              });
+            }finally{ctx.restore();}
+            // Cache the receiver before any glass is drawn. Copy at native size
+            // only on lighting updates; intermediate frames replay it.
+            const c=cache.canvas;
+            if(c.width!==chart.canvas.width||c.height!==chart.canvas.height){c.width=chart.canvas.width;c.height=chart.canvas.height;}
+            const cc=c.getContext('2d');cc.clearRect(0,0,c.width,c.height);cc.drawImage(chart.canvas,0,0);
+            cache.key=key;cache.time=chart._cpOpticalFrameTime;cache.valid=true;
+            cpOceanCaptureReceiver(chart,gpu);
+          }else{
+            ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='copy';ctx.drawImage(cache.canvas,0,0);ctx.restore();
+            if(gpu.receiverChart!==chart)cpOceanCaptureReceiver(chart,gpu);
+          }
+          chart.canvas.dataset.receiverInterval=String(interval);
         }
       },
       afterDatasetsDraw(chart){
