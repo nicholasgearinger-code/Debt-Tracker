@@ -3730,7 +3730,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const sorted=list.map(p=>p.cpu).sort((a,b)=>a-b);
       const p95=sorted[Math.ceil(sorted.length*.95)-1];
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 24.3 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
+      panel.textContent='PHASE 24.4 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -6963,7 +6963,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const frameId=chart._cpOpticalFrameId||0;
         // Three-phase refresh provides more spatial detail on constrained devices.
         // Active impulses still invalidate cached shading immediately.
-        const phases=quality===0?((chart._cpFrameInterval??33)>36?4:3):2;
+        const phases=quality===0?((chart._cpFrameInterval??33)>36?4:((chart._cpDrawMs??20)<10&&(chart._cpMaterialScale??1)<=.60?2:3)):2;
         if(interleave&&tile?.owner===gpu&&tile.key===tileKey&&tile.impulse===latestImpulse&&
           frameId-tile.frame>0&&frameId-tile.frame<phases&&((frameId+index)%phases!==0)){
           if(batch)batch.items.push({tile,dx,dy,dw,dh});else cpProfileStage('copy',()=>ctx.drawImage(tile.canvas,dx,dy,dw,dh));
@@ -7212,7 +7212,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           const key=[chart.canvas.width,chart.canvas.height,quality,selected,...arcs.map(a=>[a.x,a.y,a.innerRadius,a.outerRadius,a.startAngle,a.endAngle].map(v=>Math.round(v*1000)).join(':'))].join('|');
           let cache=chart._cpReceiverCache;
           if(!cache||cache.owner!==gpu){cache=chart._cpReceiverCache={owner:gpu,canvas:document.createElement('canvas'),valid:false};}
-          const interval=[850,200,0,0][quality];
+          const interval=[(chart._cpFrameInterval??33)<35?420:850,200,0,0][quality];
           const age=chart._cpOpticalFrameTime-cache.time;
           // A scheduled receiver refresh is expensive. On mobile, prefer a
           // camera-reuse frame and defer briefly if recent frames are over budget.
@@ -7224,7 +7224,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           if(incremental&&(cache.pending||age>=interval)){
             // Build the next receiver in a separate canvas, one chamber per draw.
             // Publish atomically so the displayed receiver never loses a chamber.
-            if(!cache.pending){
+            if(!cache.pending&&(!cache.transition||chart._cpOpticalFrameTime-cache.transition.start>=cache.transition.duration)){
+              cache.transition=null;
               const c=cache.staging||(cache.staging=document.createElement('canvas'));
               if(c.width!==chart.canvas.width||c.height!==chart.canvas.height){c.width=chart.canvas.width;c.height=chart.canvas.height;}
               const cc=c.getContext('2d');cc.setTransform(1,0,0,1,0,0);
@@ -7232,11 +7233,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               cc.globalCompositeOperation='source-over';
               cache.pending={index:0,key};
             }
-            const p=cache.pending,cc=cache.staging.getContext('2d');
-            if(p.complete){
+            const p=cache.pending,cc=cache.staging?.getContext('2d');
+            if(p?.complete){
               const old=cache.canvas;cache.canvas=cache.staging;cache.staging=old;
               cache.pending=null;cache.time=chart._cpOpticalFrameTime;cache.uploadPending=true;
-            }else{
+              cache.transition={from:old,start:chart._cpOpticalFrameTime,duration:Math.min(300,interval*.7)};
+            }else if(p){
             // Avoid stacking the largest material refresh and photon work on one frame.
             const largest=arcs.reduce((best,a,i)=>a.endAngle-a.startAngle>arcs[best].endAngle-arcs[best].startAngle?i:best,0);
             const phases=(chart._cpFrameInterval??33)>36?4:3;
@@ -7257,7 +7259,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
           const refresh=!stable||(!incremental&&age>=interval&&(!busy||age>=interval+400));
           if(refresh){
-            cache.valid=false;cache.pending=null;cache.uploadPending=false;
+            cache.valid=false;cache.pending=null;cache.uploadPending=false;cache.transition=null;
             ctx.save();
             try{
               arcs.forEach((segment,i)=>{
@@ -7273,9 +7275,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             cache.key=key;cache.time=chart._cpOpticalFrameTime;cache.valid=true;
             cpProfileStage('upload',()=>cpOceanCaptureReceiver(chart,gpu));
           }else{
-            ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='copy';ctx.drawImage(cache.canvas,0,0);ctx.restore();
+            ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='copy';
+            let blend=1;
+            if(cache.transition){
+              const tr=cache.transition,t=Math.min(1,Math.max(0,(chart._cpOpticalFrameTime-tr.start)/tr.duration));blend=t*t*(3-2*t);
+              if(t<1){ctx.globalAlpha=1-blend;ctx.drawImage(tr.from,0,0);ctx.globalCompositeOperation='lighter';ctx.globalAlpha=blend;ctx.drawImage(cache.canvas,0,0);}
+              else{cache.transition=null;ctx.globalAlpha=1;ctx.drawImage(cache.canvas,0,0);}
+            }else ctx.drawImage(cache.canvas,0,0);
+            ctx.restore();
             const receiver=chart._cpReceiverGPU;
-            if(cache.uploadPending){cache.uploadPending=false;cpProfileStage('upload',()=>cpOceanCaptureReceiver(chart,gpu));}
+            if(cache.uploadPending&&blend>=1){cache.uploadPending=false;cpProfileStage('upload',()=>cpOceanCaptureReceiver(chart,gpu));}
             else if(receiver?.owner===gpu&&receiver.ready){gpu.receiverTexture=receiver.texture;gpu.receiverChart=chart;gpu.receiverReady=true;}
             else cpProfileStage('upload',()=>cpOceanCaptureReceiver(chart,gpu));
           }
