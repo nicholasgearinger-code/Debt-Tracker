@@ -4089,7 +4089,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(!chart.canvas?.isConnected||!document.getElementById('tab-overview')?.classList.contains('active')){
           chart._cpEntranceFrame=null;chart._cpEntranceFill=1;chart._cpWaterFill=1;return;
         }
-        const p=cpWaterMotion.matches?1:Math.min(1,(now-start)/1350);
+        const p=cpWaterMotion.matches?1:Math.min(1,(now-start)/2800);
         if(now-last>=32||p===1){
           last=now;chart._cpEntranceFill=p*p*(3-2*p);chart._cpWaterFill=chart._cpEntranceFill;
           if(p===1){if(chart._cpReceiverCache)chart._cpReceiverCache.valid=false;for(const t of chart._cpOceanBatch?.tiles.values()||[])t.frame=-1;for(const a of chart.getDatasetMeta(0).data)if(a._cpCameraTile)a._cpCameraTile.frame=-1;}
