@@ -5366,61 +5366,66 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float curvatureFocus=clamp(1./max(.38,1.-curvature*2.3),.65,2.4);
             water=mix(water,surfaceOptics,surfaceBand*.60);
             water+=environment(surfaceReflection)*surfaceGlint*surfaceBand*.28*curvatureFocus;
-            float opticalArc=.35+.65*pow(.5+.5*cos(angle*3.0-.75),2.);
-            float focused=exp(-pow(abs((u+.70)*5.4),2.));
-            water+=brightTint*focused*(.045+.12*max(0.,radial.y))*opticalArc;
-            water+=brightTint*exp(-pow(abs((u-.76)*7.),2.))*.075;
-            float depthShade=.83+.17*smoothstep(-.8,.8,radial.y*u);
-            water*=depthShade;
-            float innerBounce=exp(-pow(abs((u+.65)*5.),2.))*(.25+.75*max(0.,radial.y));
-            vec3 lensTint=mix(brightTint,vec3(1.),.28);
-            water+=lensTint*innerBounce*(.045+.10*opticalArc);
-            // Broad transmitted light is concentrated by the rounded chamber floor.
-            float bottomLens=exp(-pow(abs((u-.48)*2.5),2.))*smoothstep(-.35,.8,radial.y);
-            water+=environment(bouncedExit)*exp(-extinction*max(.10,lightPath*.48))*bottomLens*.32;
-            float light=max(0.,dot(normal,normalize(vec3(-.4,-.55,.85))));
+            // 18.1: local inverse ray-bundle reconstruction inside the water.
+            // Trace neighboring rays from the curved front glass into the
+            // cavity and reconstruct their density on three submerged slices.
+            // Finite emitter width regularizes the caustic singularity.
             float spec=pow(max(0.,dot(normal,normalize(vec3(-.25,-.4,.88)))),65.);
             float spec2=pow(max(0.,dot(normal,normalize(vec3(.60,.40,.78)))),38.);
-            vec2 field=(p/max(halfW,1.)+opticalShift)*1.65+ray.xy*.30;
-            field+=.18*vec2(sin(field.y*2.2+uTime*.42*uMotion),cos(field.x*1.7-uTime*.32*uMotion));
-            float caustic=cpOceanCausticField(field);
-            float focus=pow(.5+.5*sin(angle*3.+uTime*.46*uMotion),3.)*.85+.15;
-            water*=.94+.16*light;
-            float secondFold=cpOceanCausticField(field*.63+vec2(.9,-1.2)+ray.xy*.35);
-            float opticalFocus=caustic*.72+secondFold*.28;
-            float localFold=opticalFocus*(.12+.88*focus)*pow(z,.4);
-            water+=mix(brightTint,vec3(1.),.44)*localFold*.09;
-            float causticFocus=clamp(curvatureFocus*(.58+.42*surfaceGlint),.75,3.);
-            vec2 surfaceCausticUV=(p/max(halfW,1.)+opticalShift*.82+surfaceNormal.xy*.10)*2.;
-            float surfaceCaustic=cpOceanSurfaceCaustic(surfaceCausticUV,ray.xy+surfaceNormal.xy*.35,causticFocus,curvatureFocus);
-            float lowerSheet=exp(-pow(abs(opticalU-.34)*2.4,2.))*smoothstep(.08,.82,radial.y)*wet;
-            float sideSheet=exp(-pow(abs(opticalU+.18)*2.8,2.))*smoothstep(0.,.72,abs(radial.x))*wet;
-            float surfaceGate=max(surfaceBand*.32,lowerSheet*.55);
-            float wallGate=pow(clamp(abs(opticalU),0.,1.),3.)*sideSheet*.18;
-            water+=mix(brightTint,vec3(1.),.78)*surfaceCaustic*(surfaceGate+wallGate)*.65;
-            // No dark pattern overlay: retain a smooth, transparent liquid core.
-            // A broad refracted wave fold near the lower rim, not a repeating stripe.
-            // Curved optical wave sheets with distinct front and back lips and a darker trough.
-            // Local envelopes avoid the appearance of a continuous neon stripe.
-            float foldPhase=angle*4.7+clock*.62;
-            float foldCenter=.20+.40*sin(foldPhase)+.12*sin(angle*9.-clock*.7);
-            float foldDistance=mix(u,opticalU,.62)-foldCenter+.085*sin(depthPhase+opticalU*2.4);
-            float packet=pow(.5+.5*cos(angle*4.2-clock*.24+.8),3.);
-            float foldGate=smoothstep(-.15,.65,radial.y)*smoothstep(.12,.58,thickness)*(.20+.80*packet);
-            float foldLight=exp(-foldDistance*foldDistance*320.)*foldGate;
-            float foldBack=exp(-pow(abs(foldDistance+.16+.06*cos(foldPhase))*13.,2.))*foldGate;
-            float trough=exp(-pow(abs(foldDistance-.12)*7.,2.))*foldGate;
-            water*=1.-trough*.24;
-            water+=lensTint*exp(-foldDistance*foldDistance*18.)*foldGate*.31;
-            water+=environment(surfaceReflection)*exp(-extinction*max(.12,lightPath*.42))*(foldLight*.55+foldBack*.19)*curvatureFocus;
-            // A second curved lens sheet, visible through the first in the lower arc.
-            float rearFold=opticalU+.31+.22*sin(angle*5.1-clock*.43+.6);
-            float rearPacket=pow(.5+.5*cos(angle*3.6+clock*.31-1.1),4.);
-            float rearGlow=exp(-rearFold*rearFold*190.)*rearPacket*smoothstep(.05,.75,radial.y)*wet;
-            water+=mix(base,vec3(.82,.98,1.),.54)*rearGlow*.60;
-            // Refractive lens concentration near the water-air boundary.
-            float surfaceFocus=exp(-pow(abs((frontPlane-.065)*12.),2.))*(.28+.72*surfaceGlint)*curvatureFocus;
-            water+=mix(brightTint,vec3(.80,1.,1.),.50)*surfaceFocus*.29;
+            vec3 focusedVolume=vec3(0.);
+            float focusPeak=0.;
+            float stepU=.15;
+            for(int li=0;li<2;li++){
+              vec3 axis=li==0?normalize(vec3(-.38,-.63,.69)):normalize(vec3(.68,.32,.66));
+              vec3 radiance=li==0?keyRadiance:rimRadiance;
+              float aperture=li==0?.095:.055;
+              // Sample a bundle on each side of the viewing column.
+              for(int bi=-2;bi<=2;bi++){
+                float seed=clamp(u+float(bi)*.30,-.94,.94);
+                vec2 hits=vec2(0.);
+                vec2 launchDepth=vec2(0.);
+                vec2 slopePair=vec2(0.);
+                vec2 weights=vec2(0.);
+                for(int ei=0;ei<2;ei++){
+                  float q=clamp(seed+(float(ei)-.5)*stepU,-.985,.985);
+                  float f=pow(max(.001,1.-pow(abs(q),bevelPower)),1./bevelPower);
+                  vec3 n=normalize(vec3(radial*sign(q)*pow(abs(q),bevelPower-1.),pow(f,bevelPower-1.)/.76));
+                  vec3 g=refract(-axis,n,1./1.46);
+                  vec3 w=refract(g,n,1.46/1.333);
+                  if(dot(w,w)<.001||w.z>-.08)continue;
+                  float inc=max(0.,dot(axis,n));
+                  float tr=(1.-cpDielectric(inc,1./1.46))*(1.-cpDielectric(abs(dot(g,n)),1.46/1.333));
+                  hits[ei]=q;
+                  launchDepth[ei]=.66*f;
+                  slopePair[ei]=dot(w.xy,radial)/max(-w.z,.10);
+                  weights[ei]=inc*tr;
+                }
+                for(int vi=0;vi<3;vi++){
+                  float slice=mix(-chord,cut,(float(vi)+.5)/3.);
+                  vec2 distances=max(vec2(0.),launchDepth-vec2(slice));
+                  vec2 projected=hits+slopePair*distances;
+                  float centerU=(projected.x+projected.y)*.5;
+                  float width=max(.034,abs(projected.y-projected.x)*.65+aperture*(.24+.32*length(distances)));
+                  float delta=(u-centerU)/width;
+                  float kernel=exp(-delta*delta*1.8);
+                  float density=kernel*stepU/width*.5*(weights.x+weights.y);
+                  density*=step(.0001,weights.x*weights.y);
+                  float incidentPath=.5*(distances.x+distances.y);
+                  float viewPath=max(0.,cut-slice)/max(abs(ray.z),.58);
+                  vec3 T=exp(-extinction*(incidentPath+viewPath));
+                  focusedVolume+=radiance*T*density*scattering*lightPath*.28;
+                  focusPeak=max(focusPeak,density);
+                }
+              }
+            }
+            // The converging bundle also illuminates the rear dielectric wall.
+            // This local transport approximation avoids an independent painted
+            // wave pattern and makes the focusing follow the chamber shape.
+            water+=focusedVolume*wet;
+            float foldLight=clamp(focusPeak*.22,0.,1.)*wet;
+            float foldDistance=1.-foldLight;
+            float foldGate=wet;
+            water+=focusedVolume*clamp(1.+curvature*.16,.65,1.5)*.32;
             // The clear headspace is almost transparent, not a painted pale inner band.
             vec3 air=mix(vec3(.94,.98,1.),environment(glassRay),.16);
             vec3 airExit=cpTransmit(glassRay,-exitN,1.46);
@@ -5458,14 +5463,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float glintCore=pow(.5+.5*sin(angle*5.3+clock*.28),70.);
             // High-energy highlights are tracked independently from the base color.
             float linkedGlint=cpLensGlint(angle,start,span,radius,halfW,clock);
-            float glintEnergy=glintGate*(shellInner*.65+foldLight*.72)+glintCore*(shellInner*.90+foldLight*1.12);
+            float glintEnergy=foldLight*.12*cpOceanStudioLight(reflected);
             glintEnergy+=cpOceanStudioLight(reflected)*fresnel*(shellEdge*.65+shellInner*.45);
             float crestEnergy=surfaceGlint*surfaceBand*curvatureFocus*1.18+meniscus*crestSpark*1.02;
             float peakEnergy=max(0.,glintEnergy+crestEnergy);
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
             float broadBevel=exp(-pow(abs((sdf+glassWidth)/max(1.4,halfW*.065)),2.));
             float broadFold=exp(-foldDistance*foldDistance*45.)*foldGate;
-            float highlightBloom=spreadGate*(broadBevel*.045+broadFold*.085)+surfaceBand*surfaceGlint*.045;
+            float highlightBloom=surfaceBand*surfaceGlint*.045;
             col+=mix(brightTint,vec3(.94,.99,1.),.62)*highlightBloom;
             col+=vec3(.94,.99,1.)*peakEnergy;
             // 17.5: intersect the nearest submerged air sphere with the
