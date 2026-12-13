@@ -4695,11 +4695,35 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       // Phase 19.7.1: separate external transport program, preserving the
       // previous forward tracer for internal photons and runtime fallback.
       const externalStart=vsSrc.indexOf('          float startSign=signedSurface(center+p1);');
-      const externalVS=vsSrc.slice(0,externalStart)+`
+      // 19.7.3: differentiate the actual receiver mapping with neighboring
+      // rays sharing the same emitter sample and Fresnel branch sequence.
+      const externalHeader=vsSrc.slice(0,vsSrc.indexOf('        void main(){')).replace('varying mediump vec2 beamAxis;','varying mediump vec2 beamAxis;\n        varying mediump vec2 footprintShape;');
+      const externalVS=externalHeader+`
+        bool receiverRay(vec2 uv,out vec2 hit,out vec3 flux){
+          hit=vec2(0.);flux=vec3(0.);
+          float radius=shape.x,h=shape.y;
+          float a=shape.z+shape.w*uv.x;
+          vec2 radial=vec2(cos(a),sin(a));
+          vec2 outerAxes=vec2(1.,.76),innerAxes=vec2(.90,.66);
+          float u=mix(-.92,.92,uv.y);
+          float z=pow(max(.001,1.-pow(abs(u),bevelPower)),1./bevelPower);
+          vec3 p0=vec3(radial*u,outerAxes.y*z),n0=sectionNormal(p0,outerAxes,radial);
+          vec3 axis=normalize(sourceAxis),right=normalize(cross(vec3(0.,1.,0.),axis)),up=normalize(cross(axis,right));
+          vec2 aperture=(sampleUV.zw*2.-1.)*sourceHalf;
+          vec3 lv=axis+right*aperture.x+up*aperture.y;
+          vec3 incident=-normalize(lv);
+          float solidAngleWeight=4.*sourceHalf.x*sourceHalf.y/pow(dot(lv,lv),1.5);
+          float incidence=max(0.,-dot(incident,n0));
+          if(incidence<=0.)return false;
+          vec3 g=refract(incident,n0,1./1.46);
+          float t1=intersectSection(p0,g,innerAxes,radial);
+          if(t1<0.)return false;
+          vec3 p1=p0+g*t1,n1=sectionNormal(p1,innerAxes,radial);
+          vec3 center=vec3(radial*radius/h,0.);
           const float waterIOR=1.333;
           float medium=signedSurface(center+p1)>0.?waterIOR:1.;
           vec3 d=refract(g,n1,1.46/medium);
-          if(dot(d,d)<.01)return;
+          if(dot(d,d)<.01)return false;
           float power=fresnelT(incident,n0,1./1.46)*fresnelT(g,n1,1.46/medium);
           vec3 sigma=cpDyeAbsorption(dye)+cpLiquidScatter();
           vec3 trans=vec3(1.);
@@ -4762,17 +4786,58 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               d=transmitted;medium=nextMedium;pos=point+d*.003;
             }
           }
-          if(!escaped||outRay.z>=-.04)return;
+          if(!escaped||outRay.z>=-.04)return false;
           vec3 exitP=vec3(radial*radius,0.)+exitPoint*h;
           float t=(-1.5*h-exitP.z)/outRay.z;
-          if(t<=0.)return;
-          vec2 hit=exitP.xy+outRay.xy*t;
+          if(t<=0.)return false;
+          hit=exitP.xy+outRay.xy*t;
+          flux=sourceRadiance*solidAngleWeight*sampleWeight*incidence*power*trans;
+          return true;
+        }
+        void main(){
+          energy=vec3(0.);beamAxis=vec2(1.,0.);footprintShape=vec2(1.);
+          gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=6.;
+          vec2 uv=sampleUV.xy,hit;vec3 flux;
+          if(!receiverRay(uv,hit,flux))return;
+          float e=.004;
+          vec2 hx,hy;vec3 unused;
+          float sx=uv.x>.995?-e:e,sy=uv.y>.995?-e:e;
+          bool okx=receiverRay(uv+vec2(sx,0.),hx,unused);
+          bool oky=receiverRay(uv+vec2(0.,sy),hy,unused);
+          if(okx&&oky){
+            // Receiver mapping Jacobian in physical tile coordinates.
+            vec2 dx=(hx-hit)/sx/64.,dy=(hy-hit)/sy/64.;
+            float limit=shape.y*.32;
+            dx*=min(1.,limit/max(length(dx),.001));
+            dy*=min(1.,limit/max(length(dy),.001));
+            float a=dx.x*dx.x+dy.x*dy.x,b=dx.x*dx.y+dy.x*dy.y,c=dx.y*dx.y+dy.y*dy.y;
+            float disc=sqrt(max(0.,(a-c)*(a-c)+4.*b*b));
+            float major=sqrt(max(.001,.5*(a+c+disc))),minor=sqrt(max(.001,.5*(a+c-disc)));
+            vec2 principal=abs(b)>.00001?normalize(vec2(b,.5*(c-a+disc))):(a>c?vec2(1.,0.):vec2(0.,1.));
+            beamAxis=vec2(principal.x,-principal.y);
+            // Equal-energy elliptical photon footprint: concentrated rays
+            // form narrow ridges, spread rays form broader dimmer footprints.
+            float pixels=tile.y;
+            float longPx=clamp(major*pixels,2.,8.);
+            float shortPx=clamp(minor*pixels,1.35,longPx);
+            gl_PointSize=longPx*2.;
+            footprintShape=vec2(1.,longPx/shortPx);
+            flux*=16./max(longPx*shortPx,2.);
+          }
           float edge=min(tile.x-abs(hit.x),tile.x-abs(hit.y));
-          // Only the receiver tile clips rays; no artificial radial glow mask.
-          energy=sourceRadiance*solidAngleWeight*sampleWeight*incidence*power*trans*smoothstep(0.,h*.15,edge);
-          beamAxis=normalize(vec2(outRay.x,-outRay.y)+vec2(.0001,0.));
+          energy=flux*smoothstep(0.,shape.y*.15,edge);
           gl_Position=vec4(hit.x/tile.x,-hit.y/tile.x,0.,1.);
-          gl_PointSize=clamp(tile.y,2.,8.);
+        }`;
+      const externalFS=`
+        precision mediump float;
+        varying mediump vec3 energy;
+        varying mediump vec2 beamAxis,footprintShape;
+        void main(){
+          vec2 p=gl_PointCoord*2.-1.;
+          vec2 axis=normalize(vec2(beamAxis.x,-beamAxis.y));
+          vec2 q=vec2(dot(p,axis),dot(p,vec2(-axis.y,axis.x)))*footprintShape;
+          float d=dot(q,q);
+          gl_FragColor=vec4(energy*exp(-d*3.)*(1.-smoothstep(.65,1.,d))*.075,0.);
         }`;
       const fsSrc=`
         precision mediump float;
@@ -4823,7 +4888,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             skirt+=texture2D(rays,uv+vec2(cos(a),sin(a))*texel*3.).rgb*.25;
           }
           float support=smoothstep(.012,.085,density);
-          vec3 irradiance=core*7.0*support+skirt*.65*smoothstep(.015,.09,max(skirt.r,max(skirt.g,skirt.b)));
+          vec3 irradiance=core*7.0*support+skirt*.42*smoothstep(.015,.09,max(skirt.r,max(skirt.g,skirt.b)));
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -4885,7 +4950,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       }
       try{
         const trace=link(vsSrc,fsSrc),resolve=link(quadVS,quadFS);
-        let external=null;try{external=link(externalVS,fsSrc);}catch(e){console.warn('ClearPath external photon fallback',e);}
+        let external=null;try{external=link(externalVS,externalFS);}catch(e){console.warn('ClearPath external photon fallback',e);}
         const locations=(p,names)=>Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(p,n)]));
         const samples=gl.createBuffer(),tex=gl.createTexture(),fb=gl.createFramebuffer();
         return {trace,resolve,external,externalPos:external?gl.getAttribLocation(external,'sampleUV'):-1,externalLoc:external?locations(external,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady']):null,samples,tex,fb,insideTex:gl.createTexture(),insideFB:gl.createFramebuffer(),insideN:0,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','photonLayer','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase','receiverMode'])};
@@ -4942,7 +5007,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           }
           gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(c.external);gl.bindBuffer(gl.ARRAY_BUFFER,c.externalSamples);
           gl.enableVertexAttribArray(c.externalPos);gl.vertexAttribPointer(c.externalPos,4,gl.FLOAT,false,0,0);
-          gl.uniform4f(L.shape,radius,h,start,span);gl.uniform2f(L.tile,extent,6.0);gl.uniform2f(L.clock,time,motion?1:0);
+          gl.uniform4f(L.shape,radius,h,start,span);gl.uniform2f(L.tile,extent,n/(2*extent));gl.uniform2f(L.clock,time,motion?1:0);
           gl.uniform1f(L.level,level*scale);gl.uniform3f(L.dye,...rgb);gl.uniform4fv(L['surfaceProfile[0]'],profile);
           gl.uniform1i(L.uGPUWater,4);gl.uniform1f(L.uGPUWaterReady,gpu.currentWater?1:0);
           gl.uniform1f(L.sampleWeight,Math.min(1.6,Math.max(.35,radius*span*32/4096)));
@@ -4965,7 +5030,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);
           }
         }
-        chart.canvas.dataset.externalCaustics=c.external?'multi-bounce-8192':'legacy';
+        chart.canvas.dataset.externalCaustics=c.external?'jacobian-8192':'legacy';
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.useProgram(c.resolve);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(c.resolvePos);gl.vertexAttribPointer(c.resolvePos,2,gl.FLOAT,false,0,0);
         gl.bindTexture(gl.TEXTURE_2D,c.tex);gl.uniform1i(c.r.rays,0);gl.uniform2f(c.r.texel,1/n,1/n);gl.uniform3f(c.r.color,...rgb);
