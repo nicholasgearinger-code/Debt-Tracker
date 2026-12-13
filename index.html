@@ -4026,8 +4026,71 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     }
     // Phase 14.3: independently animated free-surface geometry in x/depth.
     // The shell is unchanged; the existing volume remains the transmission underlay.
+    // 16.1: persistent weakly nonlinear free-surface solver. The horizontal
+    // field is integrated on a fixed timestep; depth reconstruction is shared
+    // by the analytic volume and the independent 3D surface mesh.
+    const CP_LIQUID_N=24;
+    function cpLiquidStep(arc,radius,half,start,span,level,now,motion,impulses,gap){
+      const N=CP_LIQUID_N,extent=radius+half;
+      const key=[radius,half,start,span,level].map(v=>Math.round(v*100)).join(':');
+      let sim=arc._cpNonlinearLiquid;
+      if(!sim||sim.key!==key){
+        // Mask the horizontal waterline against the actual annular cavity.
+        const active=new Uint8Array(N),eta=new Float32Array(N),vel=new Float32Array(N),next=new Float32Array(N);
+        for(let i=0;i<N;i++){
+          const x=extent*(2*i/(N-1)-1),rr=Math.hypot(x,level);
+          const a=((Math.atan2(level,x)-start)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
+          active[i]=rr>=radius-half*.98&&rr<=radius+half*.98&&(span>=2*Math.PI-.001||a<=span)?1:0;
+          if(active[i])eta[i]=.035*Math.sin(i*1.7);
+        }
+        // If the coarse lattice misses a short chamber, keep a flat field.
+        sim=arc._cpNonlinearLiquid={key,active,eta,vel,next,last:now,acc:0,clock:0,lastImpulse:-1};
+      }
+      const {active,eta,vel,next}=sim;
+      if(!motion){eta.fill(0);vel.fill(0);sim.last=now;sim.acc=0;return eta;}
+      const dt=1/120;
+      sim.acc=Math.min(.05,sim.acc+Math.max(0,Math.min(.05,(now-sim.last)*.001)));sim.last=now;
+      for(const w of impulses){
+        if(w.time<=sim.lastImpulse)continue;
+        const a=start+Math.max(0,Math.min(span,w.local-gap));
+        const src=(Math.cos(a)*radius/extent+1)*.5*(N-1);
+        for(let i=0;i<N;i++)if(active[i])vel[i]+=.75*Math.exp(-Math.pow((i-src)/1.25,2));
+        sim.lastImpulse=Math.max(sim.lastImpulse,w.time);
+      }
+      const dx=Math.max(.25,2*extent/Math.max(half,1)/(N-1));
+      const speed=Math.min(2.3,.48*dx/dt);
+      while(sim.acc>=dt){
+        sim.clock+=dt;
+        for(let i=0;i<N;i++){
+          if(!active[i]){next[i]=0;continue;}
+          const l=i>0&&active[i-1]?eta[i-1]:eta[i],rr=i<N-1&&active[i+1]?eta[i+1]:eta[i];
+          const lap=(l+rr-2*eta[i])/(dx*dx),grad=(rr-l)/(2*dx);
+          const restoring=speed*speed*Math.max(.55,1.+eta[i]*.65)*lap;
+          const forcing=.21*Math.sin(sim.clock*1.8+i*.68)+.09*Math.sin(sim.clock*2.9-i*1.12);
+          const acc=restoring-.7*eta[i]-.8*vel[i]-.35*grad*grad+forcing;
+          vel[i]=Math.max(-1.4,Math.min(1.4,vel[i]+dt*acc));
+          next[i]=Math.max(-.22,Math.min(.22,eta[i]+dt*vel[i]));
+        }
+        // Remove mean displacement independently in each connected liquid pool.
+        for(let i=0;i<N;){
+          if(!active[i]){i++;continue;}
+          let j=i,sum=0,vs=0;while(j<N&&active[j]){sum+=next[j];vs+=vel[j];j++;}
+          const mean=sum/(j-i),vm=vs/(j-i);
+          for(let k=i;k<j;k++){eta[k]=Math.max(-.22,Math.min(.22,next[k]-mean));vel[k]-=vm;}
+          i=j;
+        }
+        sim.acc-=dt;
+      }
+      return eta;
+    }
+    function cpLiquidSample(field,x){
+      if(!field)return 0;
+      const q=Math.max(0,Math.min(CP_LIQUID_N-1,x*(CP_LIQUID_N-1)));
+      const i=Math.min(CP_LIQUID_N-2,Math.floor(q)),t=q-i;
+      return field[i]*(1-t)+field[i+1]*t;
+    }
     function cpOceanLiquidSurface(arc,radius,half,start,span,state){
-      const {time,motion,waves,waveScale,level}=state,full=span>=Math.PI*2-.001;
+      const {time,motion,waves,waveScale,level,field}=state,full=span>=Math.PI*2-.001;
       const nx=Math.max(24,Math.min(64,Math.ceil((radius+half)*.48))),nz=12;
       const key=nx+':'+nz;
       let mesh=arc._cpLiquidSurface;
@@ -4060,7 +4123,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       for(let i=0;i<=nx;i++){
         const x=-(radius+half)+i*dxStep,lx=x/Math.max(half,1);
         const phaseA=lx*2.35-clock*1.75,phaseB=lx*3.8+clock*1.12+.45*Math.sin(phaseA);
-        const small=motion*(.105*Math.sin(phaseA)+.048*Math.sin(2*phaseA+.65)+.052*Math.sin(phaseB)+.018*Math.sin(lx*9.2-clock*3.1+.9*Math.sin(phaseA)));
+        const small=cpLiquidSample(field,i/nx)+motion*(.035*Math.sin(phaseA)+.016*Math.sin(2*phaseA+.65)+.018*Math.sin(phaseB)+.009*Math.sin(lx*9.2-clock*3.1+.9*Math.sin(phaseA)));
         let theta=wrap(Math.atan2(level,x)-start);
         if(!full&&theta>span)theta=theta-span<Math.PI*2-theta?span:0;
         const wave=modal(theta),ds=.018;
@@ -4069,7 +4132,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const bend=.055+.022*motion*Math.cos(phaseB),phase=lx*2.8-clock*1.36+.35*Math.sin(phaseA),amp=.037*motion;
         for(let j=0;j<=nz;j++){
           const z=-half*.73+j*dzStep,d=z/half;
-          let y=level+half*(wave*1.25+small+tilt*d+bend*d*d+amp*(Math.sin(phase+1.9*d)-Math.sin(phase)));
+          let y=level+half*(wave*.55+small+tilt*d+bend*d*d+amp*(Math.sin(phase+1.9*d)-Math.sin(phase)));
           const ang=wrap(Math.atan2(y,x)-start),end=full?1000:(ang<=span?Math.min(ang,span-ang):-Math.min(ang-span,Math.PI*2-ang))*radius;
           const ex=Math.abs(Math.hypot(x,y)-radius)-half+corner,ey=corner-end;
           const sdf=Math.hypot(Math.max(ex,0),Math.max(ey,0))+Math.min(Math.max(ex,ey),0)-corner;
@@ -4561,6 +4624,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           uniform vec4 uWaves[4];
           uniform vec2 uFluid;
           uniform float uGravityLevel; // area-corrected mean surface, span-dependent scale
+          uniform float uLiquidField[24];
+          float cpLiquidHeight(float x){
+            float q=clamp(x,0.,1.)*23.;float v=0.;
+            for(int i=0;i<24;i++){v+=uLiquidField[i]*max(0.,1.-abs(q-float(i)));}
+            return v;
+          }
           float cpOcean3DWaveField(float theta,float angle,float span,bool full){
             float v=clamp(theta/max(span,.001),0.,1.);
             float phase=full?v*6.2831853:v*3.14159265;
@@ -4839,11 +4908,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float clock=uTime*uMotion;
             float phaseA=localX*2.35-clock*1.75;
             float phaseB=localX*3.8+clock*1.12+.45*sin(phaseA);
-            float swell=.105*sin(phaseA)+.048*sin(2.*phaseA+.65)+.052*sin(phaseB);
-            float ripple=.018*sin(localX*9.2-clock*3.1+.9*sin(phaseA));
-            float smallWave=uMotion*(swell+ripple);
+            float swell=.035*sin(phaseA)+.016*sin(2.*phaseA+.65)+.018*sin(phaseB);
+            float ripple=.009*sin(localX*9.2-clock*3.1+.9*sin(phaseA));
+            float fieldU=.5+.5*p.x/max(radius+halfW,1.);
+            float smallWave=cpLiquidHeight(fieldU)+uMotion*(swell+ripple);
             float wallRise=.12*exp(-max(0.,-sdf)/max(halfW*.13,1.));
-            float plane=(p.y-uGravityLevel)/max(halfW,1.)-wave*1.25-smallWave+wallRise;
+            float plane=(p.y-uGravityLevel)/max(halfW,1.)-wave*.55-smallWave+wallRise;
             // Clip the viewing ray through an inset liquid volume, not a flat wet mask.
             float cavity=clamp(-sdf/max(halfW*.075,1.),0.,1.);
             float chord=sqrt(max(0.,.91-u*u))*sqrt(cavity);
@@ -4869,7 +4939,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float thickness=max(0.,chord+cut);
             float wet=smoothstep(0.,.12,thickness)*cavity;
             float surfaceBand=smoothstep(-.025,.035,backPlane)*(1.-smoothstep(-.035,.025,frontPlane))*cavity;
-            float waveSlope=uMotion*(.247*cos(phaseA)+.226*cos(2.*phaseA+.65)+.198*cos(phaseB)+.166*cos(localX*9.2-clock*3.1+.9*sin(phaseA)));
+            float waveSlope=uMotion*(.082*cos(phaseA)+.075*cos(2.*phaseA+.65)+.068*cos(phaseB)+.083*cos(localX*9.2-clock*3.1+.9*sin(phaseA)))+(cpLiquidHeight(fieldU+.012)-cpLiquidHeight(fieldU-.012))/.024*halfW/max(2.*(radius+halfW),1.);
             float dz=tilt+2.*bend*cut+1.9*depthAmp*cos(depthPhase+1.9*cut);
             float dx=waveSlope+slope*.06+2.8*depthAmp*(cos(depthPhase+1.9*cut)-cos(depthPhase));
             float curvature=2.*bend-3.61*depthAmp*sin(depthPhase+1.9*cut);
@@ -5095,7 +5165,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.deleteShader(vs);gl.deleteShader(fs);
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
         const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uHDR'])loc[name]=gl.getUniformLocation(program,name);
+        const loc={};for(const name of ['uSize','uShape','uColor','uTime','uFill','uMotion','uFluid','uWaves[0]','uGravityLevel','uProjectionPass','uReceiverBounds','uHDR','uLiquidField[0]'])loc[name]=gl.getUniformLocation(program,name);
         const position=gl.getAttribLocation(program,'aPosition');
         const meshPosition=gl.getAttribLocation(program,'aMeshPosition'),meshScale=gl.getUniformLocation(program,'uMeshScale'),meshMode=gl.getUniformLocation(program,'uMeshMode');
         const meshBuffer=gl.createBuffer(),meshIndices=gl.createBuffer(),meshNormals=gl.createBuffer();
@@ -5189,17 +5259,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           gravity={key:gravityKey,level:ys[Math.floor((ys.length-1)*.12)]||0};
           arc._cpGravity=gravity;
         }
+        const liquidField=cpLiquidStep(arc,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,gap);
         if(projection&&gpu.caustics){
           if(cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,startAngle+gap,arcSpan,simTime,motion,gravity.level))return true;
           gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         }
         gl.uniform1f(loc.uGravityLevel,gravity.level*scale*pixelScale);
+        gl.uniform1fv(loc['uLiquidField[0]'],liquidField);
         gl.uniform4fv(loc['uWaves[0]'],waveUniform);
         // Projection stays on the receiver quad; chamber pixels are now rasterized
         // from real indexed geometry. The analytic quad remains a runtime fallback.
         if(!projection&&gl.getContextAttributes()?.depth&&gpu.meshPosition>=0&&gpu.meshNormal>=0&&gpu.meshBuffer&&gpu.meshIndices&&gpu.meshNormals&&gpu.liquidBuffer&&gpu.liquidNormals&&gpu.liquidIndices){
           try{
-            cpOceanMeshDraw(gpu,arc,mid,t*.5,startAngle+gap,arcSpan,extent,scale,{time:simTime,motion:motion?1:0,waves:waveUniform,waveScale,level:gravity.level});
+            cpOceanMeshDraw(gpu,arc,mid,t*.5,startAngle+gap,arcSpan,extent,scale,{time:simTime,motion:motion?1:0,waves:waveUniform,waveScale,level:gravity.level,field:liquidField});
           }catch(meshError){
             gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(true);gl.disableVertexAttribArray(gpu.meshPosition);gl.disableVertexAttribArray(gpu.meshNormal);gl.uniform1f(gpu.meshMode,0);gl.uniform1f(gpu.materialMode,0);
             gl.clear(gl.COLOR_BUFFER_BIT);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
