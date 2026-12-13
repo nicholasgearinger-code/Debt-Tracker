@@ -4436,12 +4436,31 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     // Absorption and scattering are expressed per chamber half-width.
     const CP_OCEAN_VOLUME_GLSL=`
       vec3 cpDyeAbsorption(vec3 dye){
-        vec3 pigment=dye/max(max(dye.r,dye.g),max(dye.b,.01));
-        float low=min(pigment.r,min(pigment.g,pigment.b));
-        vec3 purified=clamp((pigment-vec3(low*.60))/max(1.-low*.60,.05),vec3(.045),vec3(1.));
-        return -log(clamp(purified,vec3(.045),vec3(.98)))*1.04+vec3(.035,.018,.012);
+        vec3 n=dye/max(max(dye.r,dye.g),max(dye.b,.001));
+        // Calibrated RGB extinction for the actual chart palette.
+        // Values describe absorption per normalized chamber half-width.
+        // These are artistic dye coefficients, not measured spectra.
+        vec3 sigma;
+        if(n.r>.95&&n.g>.62&&n.g>n.b*1.23){
+          // Champagne: preserve red and green, preferentially absorb blue.
+          sigma=vec3(.10,.28,1.05);
+        }else if(n.g>=n.b*.88&&n.g>n.r*1.28){
+          // Aqua/teal: preserve green and blue transmission.
+          float teal=smoothstep(.95,1.40,n.g/max(n.b,.001));
+          sigma=mix(vec3(1.72,.22,.10),vec3(1.65,.12,.37),teal);
+        }else if(n.b>.95&&n.r<n.b*.60&&n.g>n.r*1.15){
+          // Sapphire: stronger red absorption, luminous cyan in thinner paths.
+          float aqua=smoothstep(.60,.94,n.g);
+          sigma=mix(vec3(2.12,.70,.12),vec3(1.72,.25,.09),aqua);
+        }else if(n.b>.90&&n.r>.60){
+          // Amethyst: green absorbs more strongly than red and blue.
+          sigma=vec3(.64,1.35,.14);
+        }else{
+          sigma=-log(clamp(n,vec3(.08),vec3(1.)))*.75+vec3(.03,.02,.02);
+        }
+        return sigma*.86;
       }
-      vec3 cpLiquidScatter(){return vec3(.035,.044,.056);}
+      vec3 cpLiquidScatter(){return vec3(.035,.044,.056)*.72;}
       float cpLiquidPhase(float mu){
         float g=.38;
         return (1.-g*g)/pow(max(.08,1.+g*g-2.*g*mu),1.5);
@@ -5321,11 +5340,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 backdrop=mix(receiverAlbedo,max(env,vec3(0.)),.58);
             backdrop=mix(backdrop,greenScene,.72*uSceneReady*(1.-tir));
             vec3 water=backdrop*beamTrans*(1.-rearF*.25)+inScatter;
+            // Thin-path edge illumination comes from the existing studio and
+            // receiver radiance filtered through the same calibrated dye.
+            // Redistribute the transmitted component instead of adding emission.
+            float thinPath=exp(-lightPath*1.8);
+            vec3 thinTransmission=exp(-extinction*max(.08,lightPath*.72));
+            vec3 edgeRadiance=mix(backdrop,environment(ray),.30);
+            water=mix(water,edgeRadiance*thinTransmission*(1.-rearF*.25)+inScatter,
+                      thinPath*.22*wet);
             water+=environment(vec3(.08,.78,-.62))*receiverAlbedo*beamTrans*.10*lowerLight;
             float internalReflect=tir*smoothstep(.35,.96,abs(opticalU))*wet;
             water=mix(water,environment(bouncedExit)*exp(-extinction*lightPath*1.35),internalReflect*.45);
             // Preserve legible chamber hues while keeping thin paths transparent.
-            water=mix(water,base*beamTrans,.14*smoothstep(.15,1.2,lightPath));
+            water=mix(water,base*beamTrans,.045*smoothstep(.15,1.2,lightPath));
             vec3 surfaceReflection=reflect(-view,surfaceNormal);
             float surfaceGlint=pow(max(0.,dot(surfaceReflection,normalize(vec3(-.3,.8,.55)))),22.);
             float surfaceFresnel=cpDielectric(abs(surfaceNormal.z),1./1.333);
