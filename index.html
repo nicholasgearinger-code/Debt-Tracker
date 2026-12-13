@@ -5344,6 +5344,29 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 receiver=mix(card,scene.rgb,scene.a);
             return mix(fallback,receiver,valid);
           }
+          // 20.4e: integrate a small hemisphere of receiver radiance.
+          // The captured receiver contains the current frame's photon deposits.
+          // Extract positive illumination above its pale card baseline.
+          vec3 cpIndirectReceiver(vec2 local,vec3 normal,float halfW){
+            if(uSceneReady<.5)return vec3(0.);
+            vec2 dims=max(uReceiverBounds.zw-uReceiverBounds.xy,vec2(1.));
+            vec3 bounced=vec3(0.);float weights=0.;
+            for(int j=0;j<8;j++){
+              float a=float(j)*.78539816;
+              vec2 v=vec2(cos(a),sin(a));
+              vec3 direction=normalize(vec3(v*.85,-.7));
+              float w=.15+.85*max(0.,dot(normal,direction));
+              vec2 uv=(local+v*halfW*1.45-uReceiverBounds.xy)/dims;
+              float valid=step(0.,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
+              vec4 sampleLight=texture2D(uSceneReceiver,clamp(uv,0.,1.));
+              vec3 baseline=mix(vec3(.95,.975,1.),vec3(.79,.87,.96),clamp(uv.y,0.,1.));
+              // Bright colored deposits also carry chromatic illumination
+              // even when their display luminance is below the pale card.
+              vec3 energy=max(sampleLight.rgb-baseline*.52,vec3(0.))*sampleLight.a;
+              bounced+=energy*w*valid;weights+=w;
+            }
+            return bounced/max(weights,.001);
+          }
           uniform vec4 uWaves[4];
           uniform vec2 uFluid;
           uniform float uGravityLevel; // area-corrected mean surface, span-dependent scale
@@ -6219,7 +6242,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 attenuation=exp(-extinction*(distance*.42+max(0.,cut-sampleZ)));
               surfaceFocused+=keyRadiance*attenuation*focus*gate*.18;
             }
-            water+=focusedVolume*.30*wet+surfaceFocused*wet;
+            water+=focusedVolume*.16*wet+surfaceFocused*wet;
 
             float foldLight=clamp(max(focusPeak*.22,internalPeak*.20),0.,1.)*wet;
             float foldDistance=1.-foldLight;
@@ -6271,6 +6294,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               water+=reflectedLight*F*surfaceBand*1.45;
             }
             vec3 col=mix(air,water,wet);
+            vec3 indirect=cpIndirectReceiver(p,normal,halfW);
+            col+=indirect*(.28+.58*fresnel)+indirect*exp(-extinction*thickness*.42)*wet*.65;
             // High-density folds retain their narrow luminous core after the body blend.
             col+=surfaceFocused*smoothstep(1.2,4.2,internalPeak)*wet*.32;
             // Keep the specular contribution separate from the legacy/new
@@ -6283,12 +6308,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 rearRadiance=cpVisibleReflection(reflect(cavityRay,exitN));
             float rearMask=wet*rearF*exp(-lightPath*.45);
             col+=crestRadiance*crestMask*1.35+shellRadiance*.80+
-                 rearRadiance*rearMask*exp(-extinction*lightPath*.35)*.95;
+                 rearRadiance*rearMask*exp(-extinction*lightPath*.35)*.42;
             // Dielectric reflectance with a narrow polished softbox reflection.
             col=mix(col,environment(reflected),clamp(fresnel*(uMaterialMode>.5?.24:.78),0.,1.));
             float studioBand=exp(-pow(abs((dot(reflected,normalize(vec3(-.24,-.58,.78)))-.92)*12.),2.));
             float studioGate=smoothstep(.05,.85,-radial.y);
-            col+=vec3(.94,.98,1.)*studioBand*studioGate*(.12+.48*fresnel);
+            col+=vec3(.94,.98,1.)*studioBand*studioGate*(.08+.25*fresnel);
             // Favor finite rectangular source reflections over independent point highlights.
             col+=vec3(.87,.97,1.)*(spec*.24+spec2*.20+cpOceanStudioLight(reflected)*.49);
             float rim=exp(-pow(abs((abs(u)-.975)*65.),2.));
