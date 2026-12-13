@@ -3708,6 +3708,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             const began=performance.now();
             const interval=began-(chart._cpLastRenderStart??began-33);chart._cpLastRenderStart=began;
             chart._cpFrameInterval=(chart._cpFrameInterval??interval)*.8+interval*.2;
+            if(chart._cpFrameInterval>36)chart._cpCameraInterleave=true;
+            else if(chart._cpFrameInterval<31)chart._cpCameraInterleave=false;
+            chart.canvas.dataset.cameraInterleave=chart._cpCameraInterleave?'2-phase':'full';
             chart.draw();
             const elapsed=performance.now()-began;
             chart._cpDrawMs=(chart._cpDrawMs??elapsed)*.85+elapsed*.15;
@@ -6759,6 +6762,20 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const dpr=Math.min(1.5,chart.currentDevicePixelRatio||1)*[.28,.48,.85,1][quality];
         const extent=Math.ceil(ro*scale+t*(projection ? 1.15 : (gpu.hdr ? .27 : 0))+3),size=Math.ceil(extent*2*dpr);
         if(size>1024)return false;
+        // Interleave expensive camera shading when the 30 Hz budget is missed.
+        // Each chamber retains its own small tile, never a larger GPU backing store.
+        const interleave=!projection&&quality===0&&!cpWaterMotion.matches&&
+          (chart._cpCameraInterleave??false)&&!(chart._cpFocusFrame||chart._cpWaterGlintFrame||chart._cpWaterFill<1);
+        const tileKey=[size,extent,x,y,ri,ro,startAngle,endAngle,scale,chart.canvas.id,index].join(':');
+        let tile=arc._cpCameraTile;
+        const latestImpulse=(chart._cpWaterImpulses||[]).reduce((v,w)=>w.index===index?Math.max(v,w.time):v,-1);
+        const frameId=chart._cpOpticalFrameId||0;
+        if(interleave&&tile?.owner===gpu&&tile.key===tileKey&&tile.impulse===latestImpulse&&
+          frameId-tile.frame===1&&((frameId+index)%2===1)){
+          ctx.drawImage(tile.canvas,x-extent,y-extent,extent*2,extent*2);
+          chart.canvas.dataset.cameraInterleave='2-phase';
+          return true;
+        }
         if(canvas.width!==size||canvas.height!==size){canvas.width=size;canvas.height=size;}
         const pixelScale=size/(extent*2);
         const color=(chart.canvas.id==='debtChart'?CP_OCEAN_DEBT_COLORS:CP_OCEAN_BUDGET_COLORS);
@@ -6904,7 +6921,17 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
         }
         if(useHDR)cpOceanHDRFinish(gpu,size,arc,gravityKey+':'+rgb.join(',')+':'+scale,chart._cpOpticalFrameId||0,now,motion);
-        ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);
+        if(!projection&&quality===0&&interleave&&((frameId+index)%2===0)){
+          if(!tile||tile.owner!==gpu)tile=arc._cpCameraTile={owner:gpu,canvas:document.createElement('canvas')};
+          const c=tile.canvas;
+          if(c.width!==size||c.height!==size){c.width=size;c.height=size;}
+          const tc=c.getContext('2d');tc.globalCompositeOperation='copy';tc.drawImage(canvas,0,0);
+          tile.key=tileKey;tile.impulse=latestImpulse;tile.frame=frameId;
+          ctx.drawImage(c,x-extent,y-extent,extent*2,extent*2);
+        }else{
+          if(!projection&&tile)tile.frame=-1;
+          ctx.drawImage(canvas,x-extent,y-extent,extent*2,extent*2);
+        }
         return true;
       }catch(e){try{gpu.gl.bindFramebuffer(gpu.gl.FRAMEBUFFER,null);}catch(_){}cpOcean3DDisabled=true;cpOcean3DGPU=null;return false;}
     }
