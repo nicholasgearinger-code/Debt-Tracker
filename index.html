@@ -3684,6 +3684,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const t=performance.now();
       try{return fn();}finally{p.stages[name]=(p.stages[name]||0)+performance.now()-t;p.calls[name]=(p.calls[name]||0)+1;}
     }
+    // Count actual submitted updates, not calls that simply replay cached tiles.
+    function cpProfileRate(chart,key,n=1){
+      const p=cpProfile.active;
+      if(p?.chart===chart)p.rates[key]=(p.rates[key]||0)+n;
+    }
     function cpProfileGPUStart(chart,p){
       const gpu=cpOcean3DGPU;if(!gpu||!p)return;
       const gl=gpu.gl;let state=cpProfile.gpu.get(gl);
@@ -3709,13 +3714,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     function cpProfileDraw(chart){
       if(!cpProfile.enabled)return chart.draw();
       const seq=(chart._cpProfileSeq||0)+1;chart._cpProfileSeq=seq;
-      const p={seq,stages:{},calls:{}};const previous=cpProfile.active;
+      const p={seq,chart,at:performance.now(),stages:{},calls:{},rates:{},chambers:0};const previous=cpProfile.active;
       cpProfileGPUStart(chart,p);cpProfile.active=p;
       const t=performance.now();
       try{return chart.draw();}finally{
         p.cpu=performance.now()-t;cpProfile.active=previous;cpProfileGPUEnd(p);
         const list=chart._cpProfileFrames||(chart._cpProfileFrames=[]);
-        list.push(p);if(list.length>60)list.shift();
+        list.push(p);while(list.length>60||(list.length>1&&p.at-list[0].at>2000))list.shift();
       }
     }
     function cpProfilePanel(chart){
@@ -3729,8 +3734,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const cpu=list.reduce((s,p)=>s+p.cpu,0)/list.length;
       const sorted=list.map(p=>p.cpu).sort((a,b)=>a-b);
       const p95=sorted[Math.ceil(sorted.length*.95)-1];
+      const recent=list.slice(1),seconds=(list[list.length-1].at-list[0].at)/1000;
+      const hz=key=>seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates[key]||0)/Math.max(1,p.chambers),0)/seconds).toFixed(1):'—';
+      const frameHz=seconds>.1?(recent.length/seconds).toFixed(1):'—';
+      const coverage=key=>recent.length?Math.round(100*recent.reduce((sum,p)=>sum+Math.min(1,(p.rates[key]||0)/Math.max(1,p.chambers)),0)/recent.length)+'%':'—';
+      const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
+      const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 25.8.5 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms';
+      panel.textContent='PHASE 25.8.6 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -7357,6 +7368,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.viewport(0,0,w,h);ctx.save();
         try{ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='medium';cpProfileStage('copy',()=>ctx.drawImage(canvas,0,0,chart.width,chart.height));}finally{ctx.restore();}
         for(const [i,t] of batch.tiles)if(i>=arcs.length){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);gl.deleteTexture(t.historyTex);gl.deleteFramebuffer(t.historyFb);if(t.motionTex)gl.deleteTexture(t.motionTex);if(t.geometryTex)gl.deleteTexture(t.geometryTex);batch.tiles.delete(i);}
+        cpProfileRate(chart,'geometry',geometryCount);
+        if(program.warp)cpProfileRate(chart,'optics',batch.items.filter(item=>item.tile.geometryReady&&!!item.tile.geometryTex).length);
         chart.canvas.dataset.chamberPipeline='gpu-batch';chart.canvas.dataset.motionMode=program.warp?'split live optical lighting':'blend fallback';chart.canvas.dataset.motionFields=String(batch.items.filter(i=>i.tile.motionValid).length)+'/'+batch.items.length;return true;
       }catch(e){chart._cpBatchDisabled=true;chart.canvas.dataset.chamberPipeline='fallback';console.warn('ClearPath GPU batch fallback',e);return false;}
       finally{chart._cpBatchActive=null;gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE0);}
@@ -7462,6 +7475,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
       }finally{ctx.restore();}
       chart.canvas.dataset.causticMotion=String(count)+' · live '+liveCount;
+      cpProfileRate(chart,'caustic',liveCount);
     }
     function cpOcean3DArc(chart,arc,index,ctx,projection=false){
       const {x,y,innerRadius:ri,outerRadius:ro,startAngle,endAngle}=arc;
@@ -7651,7 +7665,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             profile.set([liquidField[i],sim.flux[i],sim.transport[i],Math.max(-.36,Math.min(.36,modal))*waveScale*.55],i*4);
           }
-          if(cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,startAngle+gap,arcSpan,simTime,motion,gravity.level,profile))return true;
+          if(cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,startAngle+gap,arcSpan,simTime,motion,gravity.level,profile)){cpProfileRate(chart,'photon');return true;}
           gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         }
         gl.uniform1f(loc.uGravityLevel,gravity.level*scale*pixelScale);
@@ -7678,6 +7692,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
         }
         if(useHDR)cpOceanHDRFinish(gpu,size,arc,gravityKey+':'+rgb.join(',')+':'+scale,chart._cpOpticalFrameId||0,now,motion);
+        if(!projection)cpProfileRate(chart,'shade');
         if(batch){tile.key=tileKey;tile.impulse=latestImpulse;tile.frame=frameId;tile.previousSpecularSplit=tile.specularSplit??specularSplit;tile.specularSplit=specularSplit;tile.previousOpticalTime=tile.opticalTime??simTime;tile.opticalTime=simTime;tile.previousReceiverMotion=tile.receiverMotion||predictedMotion;tile.receiverMotion=predictedMotion;tile.sampleTime=chart._cpOpticalFrameTime??performance.now();cpProfileStage('motionField',()=>cpOceanMotionField(gpu,tile,arc,dx,dy,dw,dh));batch.items.push({tile,dx,dy,dw,dh,arc});}
         else if(!projection&&quality===0&&interleave){
           if(!tile||tile.owner!==gpu)tile=arc._cpCameraTile={owner:gpu,canvas:document.createElement('canvas')};
@@ -7761,6 +7776,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         chart._cpOpticalFrameId=(chart._cpOpticalFrameId||0)+1;
         const arcs=chart.getDatasetMeta(0).data,arc=arcs.find(a=>a.outerRadius>0);
         if(!arc)return;
+        if(cpProfile.active?.chart===chart)cpProfile.active.chambers=arcs.filter(a=>a.outerRadius>a.innerRadius&&a.endAngle>a.startAngle).length;
         // Advance the shared shallow-water state before either the receiver
         // or material pass. Later steps at this same timestamp consume no dt.
         if(chart._cpOpticalQuality===0&&!cpWaterMotion.matches){
@@ -7808,7 +7824,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             const p=cache.pending,cc=cache.staging?.getContext('2d');
             if(p?.complete){
               const old=cache.canvas;cache.canvas=cache.staging;cache.staging=old;
-              cache.pending=null;cache.time=chart._cpOpticalFrameTime;cache.uploadPending=true;
+              cache.pending=null;cache.time=chart._cpOpticalFrameTime;cache.uploadPending=true;cpProfileRate(chart,'publish');
               cache.transition={from:old,start:chart._cpOpticalFrameTime,duration:Math.min(300,interval*.7)};
             }else if(p){
             // Avoid stacking the largest material refresh and photon work on one frame.
@@ -7844,7 +7860,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             const c=cache.canvas;
             if(c.width!==chart.canvas.width||c.height!==chart.canvas.height){c.width=chart.canvas.width;c.height=chart.canvas.height;}
             const cc=c.getContext('2d');cc.globalCompositeOperation='copy';cc.drawImage(chart.canvas,0,0);
-            cache.key=key;cache.time=chart._cpOpticalFrameTime;cache.valid=true;
+            cache.key=key;cache.time=chart._cpOpticalFrameTime;cache.valid=true;cpProfileRate(chart,'publish');
             cpProfileStage('upload',()=>cpOceanCaptureReceiver(chart,gpu));
           }else{
             ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='copy';
