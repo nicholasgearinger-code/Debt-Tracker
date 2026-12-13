@@ -3081,6 +3081,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 #tab-overview .debt-overview-card .chart-container,#tab-budget .chart-container{background:radial-gradient(ellipse at 50% 68%,#9dd6ff35,transparent 65%)!important}
 #tab-overview .debt-overview-card .chart-container canvas,#tab-budget .chart-container canvas{filter:drop-shadow(0 2px 2px #286ba81c) drop-shadow(0 5px 7px #237eb61f)!important}
 </style>
+<style>
+.cp-fps-meter{display:block;width:max-content;max-width:100%;margin:4px auto 8px;padding:4px 9px;border-radius:8px;background:rgba(100,116,139,.10);color:var(--text-sub,#64748b);font:600 10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
+.cp-fps-meter[data-speed="good"]{color:#15966c}.cp-fps-meter[data-speed="mid"]{color:#b77919}.cp-fps-meter[data-speed="low"]{color:#dc5353}
+</style>
 </head>
 <body>
 
@@ -3122,6 +3126,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     
                 <div class="chart-container debt-chart-container">
                     <canvas id="debtChart"></canvas>
+                    <span id="debtChart-fps" class="cp-fps-meter" title="Measured chart redraws per second">— FPS</span>
                 </div>
     
                 <div id="debtSelection" class="debt-selection" role="status" aria-live="polite" hidden></div>
@@ -3188,6 +3193,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 
             <div class="chart-container">
                 <canvas id="budgetChart"></canvas>
+                <span id="budgetChart-fps" class="cp-fps-meter" title="Measured chart redraws per second">— FPS</span>
             </div>
 
             <div class="custom-legend" id="budgetLegend"></div>
@@ -3669,6 +3675,21 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       chart._cpWaterImpulses.push({index,local,time:now});
       cpWaterDynamicWake(chart);
     }
+    // Lightweight diagnostics: count completed chart draws, not RAF callbacks.
+    function cpWaterFPS(chart,now){
+      const meter=document.getElementById(chart.canvas.id+'-fps');if(!meter)return;
+      let f=chart._cpFPS;
+      if(!f||now-f.last>2000){chart._cpFPS={start:now,last:now,count:0};return;}
+      f.last=now;f.count++;
+      const elapsed=now-f.start;
+      if(elapsed<1000)return;
+      const fps=f.count*1000/elapsed;
+      const tier=['Performance','Balanced','High','Ultra'][chart._cpOpticalQuality??1];
+      meter.textContent=Math.round(fps)+' FPS · '+tier+' · '+(1000/Math.max(fps,.01)).toFixed(0)+' ms/frame';
+      meter.dataset.speed=fps>=28?'good':fps>=18?'mid':'low';
+      chart.canvas.dataset.fps=fps.toFixed(1);
+      f.start=now;f.count=0;
+    }
     function cpWaterDynamicWake(chart){
       if(chart._cpWaterDynamicFrame||cpWaterMotion.matches||!cpWaterVisible(chart))return;
       function frame(now){
@@ -3689,6 +3710,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             chart.canvas.dataset.opticalQuality=String(chart._cpOpticalQuality);
             chart.canvas.dataset.drawMs=chart._cpDrawMs.toFixed(1);
+            cpWaterFPS(chart,performance.now());
           }
         }
         chart._cpWaterDynamicFrame=requestAnimationFrame(frame);
@@ -3700,7 +3722,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       chart._cpWaterDynamicAttached=true;
       const wake=()=>{if(cpWaterMotion.matches||!cpWaterVisible(chart)){
         if(chart._cpWaterDynamicFrame)cancelAnimationFrame(chart._cpWaterDynamicFrame);
-        chart._cpWaterDynamicFrame=null;chart._cpWaterClock=null;chart._cpWaterImpulses=[];
+        chart._cpWaterDynamicFrame=null;chart._cpWaterClock=null;chart._cpWaterImpulses=[];chart._cpFPS=null;
+        const meter=document.getElementById(chart.canvas.id+'-fps');if(meter){meter.textContent='Paused';delete meter.dataset.speed;}
         if(chart.canvas?.isConnected&&!document.hidden&&cpWaterMotion.matches)chart.draw();
       }else cpWaterDynamicWake(chart);};
       chart._cpWaterWake=wake;
