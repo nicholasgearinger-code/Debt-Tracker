@@ -4711,8 +4711,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // Reject weak isolated deposits; retain coherent high-density light.
           float density=max(core.r,max(core.g,core.b));
           // Suppress diffuse photon haze; concentrate the reconstructed receiver light.
-          float support=smoothstep(.045,.15,density);
-          vec3 irradiance=core*3.8*support*support;
+          float support=smoothstep(.075,.22,density);
+          vec3 irradiance=core*2.6*support*support;
           vec2 p=vec2(uv.x-.5,.5-uv.y)*2.*extent;
           float edge=min(min(p.x-bounds.x,bounds.z-p.x),min(p.y-bounds.y,bounds.w-p.y));
           float h=receiverRing.y;
@@ -4953,7 +4953,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           gl.drawArrays(gl.TRIANGLE_STRIP,0,4);st.i=1-st.i;st.clock+=dt;st.acc-=dt;
         }
         gl.disableVertexAttribArray(w.pos);return st.tex[st.i];
-      }catch(e){gpu.water=null;return null;}
+      }catch(e){gpu.water=null;console.warn('ClearPath GPU liquid simulation fallback',e);return null;}
       finally{gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.activeTexture(gl.TEXTURE0);}
     }
     function cpOcean3DCreate(){
@@ -5219,6 +5219,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 H=cpCapillaryHessian(sx,sz,clock,flow);
             H.x+=uMotion*(-.580*sin(phase)-1.038*sin(2.*phase+.65)-.024*pow(3.8+1.0575*cos(phase),2.)*sin(phaseB)-.05964*sin(phase)*cos(phaseB));
             H.z+=2.*bend-3.61*amp*sin(sx*2.8-clock*1.36+.35*sin(phase)+1.9*sz);
+            // 19.3a: use the same simulated surface curvature as the camera.
+            // Sample over several lattice cells to avoid grid-scale glints.
+            if(uGPUWaterReady>.5){
+              float extent=uShape.x/uShape.y+1.;
+              vec2 uv=vec2(.5+.5*sx/extent,.5+sz/1.44);
+              vec2 ex=vec2(2./95.,0.),ez=vec2(0.,2./31.);
+              float c=cpGPUHeight(uv);
+              float hx=2.*extent*ex.x,hz=1.44*ez.y;
+              float xx=(cpGPUHeight(uv+ex)+cpGPUHeight(uv-ex)-2.*c)/(hx*hx);
+              float zz=(cpGPUHeight(uv+ez)+cpGPUHeight(uv-ez)-2.*c)/(hz*hz);
+              float xz=(cpGPUHeight(uv+ex+ez)-cpGPUHeight(uv+ex-ez)-cpGPUHeight(uv-ex+ez)+cpGPUHeight(uv-ex-ez))/(4.*hx*hz);
+              H+=clamp(vec3(xx,xz,zz),vec3(-3.),vec3(3.));
+            }
             float L=distance*(1.-1./1.333);
             float a=1.-L*H.x,b=-L*H.y,d=1.-L*H.z;
             float determinant=a*d-b*b;
@@ -5623,7 +5636,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             vec3 focusedVolume=vec3(0.);
             float focusPeak=0.;
             float stepU=.15;
-            for(int li=0;li<2;li++){
+            // Retire the repeated radial glass-only bundles on the GPU path.
+            if(uGPUWaterReady<.5)for(int li=0;li<2;li++){
               vec3 axis=li==0?normalize(vec3(-.38,-.63,.69)):normalize(vec3(.68,.32,.66));
               vec3 radiance=li==0?keyRadiance:rimRadiance;
               float aperture=li==0?.095:.055;
@@ -5699,12 +5713,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 attenuation=exp(-extinction*(distance*.42+max(0.,cut-sampleZ)));
               surfaceFocused+=keyRadiance*attenuation*focus*gate*.105;
             }
-            water+=focusedVolume*wet+surfaceFocused*wet;
+            water+=focusedVolume*.30*wet+surfaceFocused*wet;
 
             float foldLight=clamp(focusPeak*.22,0.,1.)*wet;
             float foldDistance=1.-foldLight;
             float foldGate=wet;
-            water+=focusedVolume*clamp(1.+curvature*.16,.65,1.5)*.20*wet;
+            water+=focusedVolume*clamp(1.+curvature*.16,.65,1.5)*.06*wet;
             // The clear headspace is almost transparent, not a painted pale inner band.
             vec3 air=mix(vec3(.94,.98,1.),environment(glassRay),.16);
             vec3 airExit=cpTransmit(glassRay,-exitN,1.46);
@@ -5816,7 +5830,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               bubbleHighlight=cpOceanStudioLight(rr)*F*mask;
               // Preserve the transparent liquid behind the sphere and limit dark
               // grazing silhouettes. Brightness still follows dielectric reflection.
-              vec3 bubbleRadiance=mix(col,optics+inScatter*.35,.72);
+              vec3 bubbleRadiance=mix(col,max(optics,col*.56)+inScatter*.35,.55);
               float studioReflection=cpOceanStudioLight(rr);
               bubbleRadiance+=environment(rr)*F*min(1.,studioReflection)*.16;
               col=mix(col,bubbleRadiance,mask);
@@ -5944,6 +5958,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const liquidField=cpLiquidStep(arc,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves,gap);
         const waterTexture=cpGPUWaterStep(gpu,arc,gravityKey,mid,t*.5,startAngle+gap,arcSpan,gravity.level,now,motion,waves);
         gpu.currentWater=waterTexture;
+        chart.canvas.dataset.liquidEngine=waterTexture?'gpu-heightfield':(motion?'legacy-fallback':'reduced-motion');
         gl.bindFramebuffer(gl.FRAMEBUFFER,useHDR?gpu.hdr.targets.scene.fb:null);gl.viewport(0,0,size,size);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,waterTexture||gpu.receiverTexture||null);gl.uniform1i(loc.uGPUWater,4);gl.uniform1f(loc.uGPUWaterReady,waterTexture?1:0);gl.activeTexture(gl.TEXTURE0);
         if(projection&&gpu.caustics){
