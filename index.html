@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.11.6 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.11.7 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -4756,14 +4756,23 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(hue.r>hue.b*1.45&&hue.g>hue.b*1.15)hue=mix(hue,vec3(1.,.72,.12),.45);
         return hue;
       }
+      // Sparse curved focal pockets with independent core and colored penumbra.
       vec3 cpJewelField(float a,float r,float t){
-        float w1=sin(a*5.4+r*3.3-t*.63)+.42*sin(a*9.1-r*4.8+t*.38);
-        float w2=sin(a*3.7-r*4.6+t*.47)+.36*sin(a*8.2+r*2.1-t*.31);
-        float d1=abs(w1-.12),d2=abs(w2+.08);
-        float ridge1=exp(-d1*d1*46.),ridge2=exp(-d2*d2*54.);
-        float g1=exp(-d1*d1*5.5),g2=exp(-d2*d2*6.5);
-        float envelope=.24+.76*smoothstep(-.55,.65,sin(a*2.6+r*1.8+t*.23));
-        return vec3(max(ridge1,ridge2)*envelope,(g1+g2)*.5*envelope,ridge1*ridge2*envelope);
+        float phase=a*3.0-t*.32;
+        float local=atan(sin(phase),cos(phase));
+        float center=.30+.22*cos(local*1.5)+.10*sin(a*5.+t*.38);
+        float bend=r-center;
+        float envelope=exp(-local*local*1.65);
+        float core=exp(-bend*bend*88.)*envelope;
+        float pocket=exp(-bend*bend*9.)*envelope;
+        float hot=exp(-bend*bend*150.-local*local*25.);
+        // A softer secondary focus, not an intersecting network.
+        float q=atan(sin(phase+1.25),cos(phase+1.25));
+        float secondary=r+.48-.13*cos(q*2.);
+        float secondaryGate=exp(-q*q*3.5);
+        core+=exp(-secondary*secondary*72.)*secondaryGate*.28;
+        pocket+=exp(-secondary*secondary*8.)*secondaryGate*.32;
+        return clamp(vec3(core,pocket,hot),0.,1.);
       }
     `;
     const CP_OCEAN_VOLUME_GLSL=`
@@ -5297,9 +5306,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float fieldArc=abs(atan(sin(fieldAngle-arcRange.x-arcRange.y*.5),cos(fieldAngle-arcRange.x-arcRange.y*.5)));
           float fieldGate=1.-smoothstep(arcRange.y*.5,arcRange.y*.5+.18,fieldArc);
           float fieldOut=outward/max(h,1.);
-          vec3 projectedField=cpJewelField(fieldAngle, .72+fieldOut*.95,timePhase);
-          float fieldSupport=smoothstep(.004,.055,density)*fieldGate*smoothstep(-.18,.10,fieldOut)*(1.-smoothstep(.35,1.35,fieldOut));
-          float fieldEnergy=(projectedField.x*.75+projectedField.z*1.35+projectedField.y*.15)*fieldSupport;
+          vec3 projectedField=cpJewelField(fieldAngle-.10*fieldOut, .52-fieldOut*.55,timePhase);
+          float fieldSupport=smoothstep(.002,.025,density)*fieldGate*smoothstep(-.12,.06,fieldOut)*(1.-smoothstep(.55,1.45,fieldOut));
+          float fieldEnergy=(projectedField.x*.65+projectedField.z*2.10+projectedField.y*.35)*fieldSupport;
           irradiance+=mix(cpJewelTint(color),vec3(1.),projectedField.z*.75)*fieldEnergy;
           float peak=max(irradiance.r,max(irradiance.g,irradiance.b));
           vec3 chroma=irradiance/max(peak,.0001);
@@ -5343,8 +5352,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           shadowAlpha=min(shadowAlpha,.24)*fade;
           // Soft exposure roll-off and radial falloff prevent a rectangular white receiver wash.
           float spill=1.-smoothstep(h*.25,h*1.70,outward);
-          float focusWeight=max(.015+.985*pow(max(ridge,localPeak),1.55),clamp(fieldEnergy*.85,0.,1.));
-          float lowerBias=.48+.52*smoothstep(-.35,.85,p.y/max(length(p),1.));
+          float focusWeight=max(.008+.74*pow(max(ridge,localPeak),1.8),clamp(fieldEnergy*1.1,0.,1.));
+          float lowerBias=.28+.72*smoothstep(-.35,.85,p.y/max(length(p),1.));
           float causticAlpha=(1.-exp(-peak*1.65))*fade*mask*spill*.96*focusWeight*lowerBias;
           // Composite contact shadows and projected light separately. Normal
           // alpha blending tinted photons onto the pale card made them darker.
@@ -6873,15 +6882,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             water+=jewelHue*(jewelBeam*.96+jewelFocus*.30+jewelSurface*.68)*wet;
             water+=jewelTint*pow(clamp(jewelFocus*.72+jewelSurface*.75,0.,1.),3.)*.65*wet;
             // 26.11.6: shared reference light field, evaluated at refracted depth.
-            float fieldRadial=opticalU+clamp(dot(ray.xy,radial),-.8,.8)*.14;
+            float fieldRadial=opticalU+clamp(dot(ray.xy,radial),-.8,.8)*.22+clamp(curvature*.035,-.10,.10);
             vec3 field=cpJewelField(angle,fieldRadial,clock);
             float fieldWet=cavity*smoothstep(.025,.22,thickness);
             float fieldBias=.30+.70*jewelLower;
             float glowCore=field.x*fieldWet*fieldBias*wet;
             vec3 fieldTint=cpJewelTint(uColor);
-            water+=fieldTint*field.y*fieldWet*fieldBias*.68;
-            water+=mix(fieldTint,vec3(1.),.76)*field.x*fieldWet*fieldBias*1.65;
-            water+=mix(fieldTint,vec3(1.),.94)*field.z*fieldWet*fieldBias*1.85;
+            water+=fieldTint*field.y*fieldWet*fieldBias*1.05;
+            water+=mix(fieldTint,vec3(1.),.40)*field.x*fieldWet*fieldBias*.82;
+            water+=mix(fieldTint,vec3(1.),.94)*field.z*fieldWet*fieldBias*2.15;
             vec3 col=mix(air,water,wet);
             vec3 indirect=cpIndirectReceiver(p,normal,halfW);
             col+=(indirect*(.14+.27*fresnel)+indirect*exp(-extinction*thickness*.42)*wet*.24)*(1.-uLiveSpecularSplit*.35);
