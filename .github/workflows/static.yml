@@ -11,6 +11,7 @@ on:
 # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -42,6 +43,20 @@ jobs:
           # Upload entire repository
           path: '_site'
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify uploaded artifact is visible
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          for attempt in $(seq 1 12); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate --jq '.artifacts[] | select(.expired == false) | .name' | grep -Fxq "$ARTIFACT_NAME"; then
+              echo "Artifact is visible to the deployment API"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Uploaded artifact did not become visible to the Actions API"
+          exit 1
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
