@@ -3082,10 +3082,6 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 #tab-overview .debt-overview-card .chart-container canvas,#tab-budget .chart-container canvas{filter:drop-shadow(0 2px 2px #286ba81c) drop-shadow(0 5px 7px #237eb61f)!important}
 </style>
 <style>
-.cp-debt-zoom-viewport{position:relative;overflow:hidden;border-radius:20px;width:100%;isolation:isolate}
-.cp-debt-zoom-stage{position:relative;width:100%;transform-origin:0 0;transition:transform 580ms cubic-bezier(.22,.8,.22,1);will-change:transform}
-.cp-debt-zoom-reset{position:absolute;top:8px;left:8px;z-index:2;padding:7px 12px;border:1px solid #ffffffb0;border-radius:999px;background:rgba(235,246,255,.94);color:#23476b;font:600 12px/1.3 inherit;font-size:12px;font-weight:600;box-shadow:0 3px 12px #23476b20;cursor:pointer;touch-action:manipulation}
-.cp-debt-zoom-reset[hidden]{display:none}
 .cp-payoff-celebration{position:fixed;inset:0;z-index:9999;pointer-events:none;overflow:hidden}
 .cp-payoff-celebration canvas{position:absolute;inset:0;width:100%;height:100%}
 .cp-payoff-toast{position:absolute;top:calc(env(safe-area-inset-top,0px) + 24px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);box-sizing:border-box;text-align:center;padding:16px 24px;border-radius:22px;background:#f3fff9;color:#14543e;border:1px solid #a9e4cc;box-shadow:0 8px 30px #14543e30}
@@ -3100,12 +3096,6 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 .cp-payoff-toast span{font-size:13px;margin-top:4px}
 .cp-confetti-test{display:block;margin:6px auto 12px;padding:8px 14px;border:1px solid #92b9d855;border-radius:999px;background:#e4f0fa;color:#23476b;font-size:12px;font-weight:600;cursor:pointer;touch-action:manipulation}
 .cp-paid-off-badge{display:inline-block;color:#16805d;background:#16805d14;border-radius:999px;padding:3px 9px;font-size:11px;font-weight:700;margin-top:5px}
-.cp-debt-zoom-readout{position:absolute;z-index:2;bottom:10px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);box-sizing:border-box;padding:10px 18px 11px;text-align:center;border:1px solid rgba(255,255,255,.9);border-radius:18px;background:rgba(235,246,255,.94);color:#152d48;box-shadow:0 5px 20px #23476b26,inset 0 1px 0 #fff;pointer-events:none;opacity:0;transition:opacity 240ms ease,translate 240ms ease;translate:0 6px}
-.cp-debt-zoom-readout.is-visible{opacity:1;translate:0 0}
-.cp-debt-zoom-readout strong{display:block;font-size:clamp(22px,6vw,30px);line-height:1.15;font-weight:750;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
-.cp-debt-zoom-readout span{display:block;font-size:12px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#405b75}
-@media(prefers-reduced-motion:reduce){.cp-debt-zoom-readout{transition:none}}
-@media(prefers-reduced-motion:reduce){.cp-debt-zoom-stage{transition:none}}
 .cp-fps-meter{display:block;width:max-content;max-width:100%;margin:4px auto 8px;padding:4px 9px;border-radius:8px;background:rgba(100,116,139,.10);color:var(--text-sub,#64748b);font:600 10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:auto;touch-action:manipulation}
 .cp-profile-panel{margin:4px auto 10px;padding:8px 10px;max-width:100%;width:max-content;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.55 ui-monospace,monospace;color:var(--text-sub,#64748b);background:rgba(100,116,139,.08);border-radius:8px}.cp-profile-panel[hidden]{display:none}.cp-fps-meter{cursor:pointer;border:0;appearance:none;-webkit-appearance:none}
 .cp-fps-meter[data-speed="good"]{color:#15966c}.cp-fps-meter[data-speed="mid"]{color:#b77919}.cp-fps-meter[data-speed="low"]{color:#dc5353}
@@ -3147,10 +3137,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             </div>
             <div class="card debt-overview-card">
                 <div class="chart-card-heading"><div><h2 class="card-title">Debt breakdown</h2></div></div>
-                <p class="card-subtitle">Tap a debt to zoom in and explore your balance.</p>
+                <p class="card-subtitle">Tap a debt to explore your balance.</p>
     
                 <div class="chart-container debt-chart-container">
-                    <div class="cp-debt-zoom-viewport"><div class="cp-debt-zoom-stage"><canvas id="debtChart"></canvas></div><button type="button" id="cp-debt-zoom-reset" class="cp-debt-zoom-reset" hidden aria-label="Return to full debt chart">‹ Full chart</button><div id="cp-debt-zoom-readout" class="cp-debt-zoom-readout" aria-hidden="true"><span id="cp-debt-zoom-name"></span><strong id="cp-debt-zoom-amount"></strong></div></div>
+                    <canvas id="debtChart"></canvas>
                     <button type="button" id="debtChart-fps" class="cp-fps-meter" title="Measured chart redraws per second. Tap to toggle performance profiler." aria-expanded="true">— FPS</button><pre id="debtChart-profile" class="cp-profile-panel">Collecting timing samples…</pre><button type="button" class="cp-confetti-test" id="cp-confetti-test">🎉 Test confetti</button>
                 </div>
     
@@ -3765,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.10.2 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.10.3 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -8764,29 +8754,6 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(cpOverviewEntrancePending){cpOverviewEntrancePending=false;cpOverviewFillStart(debtChart);}
     }
 
-    // Phase 26.9: compositor-only camera zoom; no extra WebGL render targets.
-    function cpDebtZoom(chart,selected){
-      const stage=chart.canvas.parentElement,reset=document.getElementById('cp-debt-zoom-reset');
-      if(!stage?.classList.contains('cp-debt-zoom-stage')||!reset)return;
-      const arc=Number.isInteger(selected)?chart.getDatasetMeta(0).data[selected]:null;
-      if(!arc||!chart.width||!chart.height||!(arc.outerRadius>arc.innerRadius)){
-        stage.style.transform='none';reset.hidden=true;return;
-      }
-      const span=arc.endAngle-arc.startAngle,mid=arc.startAngle+span*.5,r=(arc.innerRadius+arc.outerRadius)*.5;
-      // Larger chambers need a wider framing; tiny chambers get a closer look.
-      const scale=Math.max(1.35,Math.min(2.15,2.15-span*.22));
-      const x=arc.x+Math.cos(mid)*r,y=arc.y+Math.sin(mid)*r;
-      const w=stage.clientWidth,h=stage.clientHeight;
-      if(!w||!h)return;
-      const tx=Math.min(0,Math.max(w*(1-scale),w*.5-x*w/chart.width*scale));
-      const ty=Math.min(0,Math.max(h*(1-scale),h*.5-y*h/chart.height*scale));
-      stage.style.transform='translate('+tx+'px,'+ty+'px) scale('+scale+')';
-      reset.hidden=false;
-    }
-    document.getElementById('cp-debt-zoom-reset')?.addEventListener('click',()=>{
-      debtSelectedIndex=null;updateDebtChartFocus();
-    });
-    window.addEventListener('resize',()=>{if(debtChart)requestAnimationFrame(()=>{if(debtChart)cpDebtZoom(debtChart,debtSelectedIndex);});},{passive:true});
     function updateDebtChartFocus() {
         if (!debtChart) return;
         const chartDebts=cpDebtEntries();
@@ -8794,19 +8761,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         debtChart.data.datasets[0].backgroundColor = context=>cpPrismArcColor(context,colors,debtSelectedIndex);
         cpPrismAnimateFocus(debtChart,debtSelectedIndex,!debtChart._cpInitialFocus);
         debtChart._cpInitialFocus=true;
-        cpDebtZoom(debtChart,debtSelectedIndex);
 
         const selection = document.getElementById('debtSelection');
         const selected = debtSelectedIndex === null ? null : chartDebts[debtSelectedIndex]?.d;
         selection.hidden = !selected;
-        const readout=document.getElementById('cp-debt-zoom-readout');
-        if(readout){
-          if(selected){
-            document.getElementById('cp-debt-zoom-name').textContent=selected.title;
-            document.getElementById('cp-debt-zoom-amount').textContent=(Number(selected.amount)||0).toLocaleString('en-US',{style:'currency',currency:'USD'});
-          }
-          readout.classList.toggle('is-visible',!!selected);
-        }
         if (selected) {
             selection.style.borderLeftColor = colors[debtSelectedIndex];
             selection.replaceChildren();
