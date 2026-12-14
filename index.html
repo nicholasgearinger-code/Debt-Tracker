@@ -3086,6 +3086,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 .cp-debt-zoom-stage{position:relative;width:100%;transform-origin:0 0;transition:transform 580ms cubic-bezier(.22,.8,.22,1);will-change:transform}
 .cp-debt-zoom-reset{position:absolute;top:8px;left:8px;z-index:2;padding:7px 12px;border:1px solid #ffffffb0;border-radius:999px;background:rgba(235,246,255,.94);color:#23476b;font:600 12px/1.3 inherit;font-size:12px;font-weight:600;box-shadow:0 3px 12px #23476b20;cursor:pointer;touch-action:manipulation}
 .cp-debt-zoom-reset[hidden]{display:none}
+.cp-payoff-celebration{position:fixed;inset:0;z-index:9999;pointer-events:none;overflow:hidden}
+.cp-payoff-celebration canvas{position:absolute;inset:0;width:100%;height:100%}
+.cp-payoff-toast{position:absolute;top:calc(env(safe-area-inset-top,0px) + 24px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);box-sizing:border-box;text-align:center;padding:16px 24px;border-radius:22px;background:#f3fff9;color:#14543e;border:1px solid #a9e4cc;box-shadow:0 8px 30px #14543e30}
+.cp-payoff-toast strong,.cp-payoff-toast span{display:block;overflow-wrap:anywhere}
+.cp-payoff-toast strong{font-size:20px;font-weight:750}
+.cp-payoff-toast span{font-size:13px;margin-top:4px}
+.cp-paid-off-badge{display:inline-block;color:#16805d;background:#16805d14;border-radius:999px;padding:3px 9px;font-size:11px;font-weight:700;margin-top:5px}
 .cp-debt-zoom-readout{position:absolute;z-index:2;bottom:10px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);box-sizing:border-box;padding:10px 18px 11px;text-align:center;border:1px solid rgba(255,255,255,.9);border-radius:18px;background:rgba(235,246,255,.94);color:#152d48;box-shadow:0 5px 20px #23476b26,inset 0 1px 0 #fff;pointer-events:none;opacity:0;transition:opacity 240ms ease,translate 240ms ease;translate:0 6px}
 .cp-debt-zoom-readout.is-visible{opacity:1;translate:0 0}
 .cp-debt-zoom-readout strong{display:block;font-size:clamp(22px,6vw,30px);line-height:1.15;font-weight:750;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
@@ -3751,7 +3758,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.9.1 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.10 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -8505,6 +8512,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         cpUIEdit(top,'Edit','debts',index);
         cpUI('div','cp-wallet-label',recurring?'MONTHLY EXPENSE':'OUTSTANDING BALANCE',card);
         cpUI('strong','cp-wallet-balance',cpUIDollars(balance),card);
+        if(!recurring&&Number(item.amount)<=0)cpUI('span','cp-paid-off-badge','✓ Paid off',card);
         if(recurring){cpUI('p','cp-recurring-help','Recurring expense · no interest or payoff schedule.',card);return;}
         const {apr,min}=cpTerms(item),metrics=cpUI('div','cp-wallet-metrics',null,card);
         for(const [label,value,cls] of [['APR',apr===null?'Not set':apr.toFixed(2)+'%',apr!==null&&apr>=20?'cp-amber':''],['Minimum payment',min===null?'Not set':cpUIDollars(min),''],['Est. monthly interest',apr===null?'Not set':cpUIDollars(balance*apr/1200),'cp-rose']]){
@@ -9060,12 +9068,52 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         document.getElementById('modalOverlay').classList.remove('active');
     }
 
+    // Phase 26.10: local payoff celebration, never triggered by rendering or deletion.
+    let cpPayoffCelebrationCleanup=null;
+    function cpCelebratePayoff(title,color,allClear){
+      cpPayoffCelebrationCleanup?.();
+      const root=document.createElement('div');
+      root.className='cp-payoff-celebration';
+      root.setAttribute('role','status');
+      const message=document.createElement('div');message.className='cp-payoff-toast';
+      const heading=document.createElement('strong');heading.textContent=allClear?'Debt free!':title+' paid off!';
+      const detail=document.createElement('span');detail.textContent=allClear?'Every debt balance is cleared.':'Debt eliminated. A milestone worth celebrating.';
+      message.append(heading,detail);root.append(message);document.body.append(root);
+      const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const canvas=document.createElement('canvas');let frame=0,timer=0;
+      const cleanup=()=>{cancelAnimationFrame(frame);clearTimeout(timer);root.remove();if(cpPayoffCelebrationCleanup===cleanup)cpPayoffCelebrationCleanup=null;};
+      cpPayoffCelebrationCleanup=cleanup;
+      timer=setTimeout(cleanup,3200);
+      if(reduced)return;
+      root.prepend(canvas);
+      const ctx=canvas.getContext('2d');if(!ctx)return;
+      const w=window.innerWidth,h=window.innerHeight,dpr=Math.min(1.5,window.devicePixelRatio||1);
+      canvas.width=Math.ceil(w*dpr);canvas.height=Math.ceil(h*dpr);ctx.scale(dpr,dpr);
+      const palette=[validDebtHex(color)?color:'#38bdf8','#ffd166','#ffffff','#74d9c9','#a9c8ff'];
+      const particles=Array.from({length:allClear?110:65},(_,i)=>({x:Math.random()*w,y:-20-Math.random()*h*.55,v:90+Math.random()*170,drift:(Math.random()-.5)*95,spin:(Math.random()-.5)*7,angle:Math.random()*6.28,size:4+Math.random()*6,color:palette[i%palette.length]}));
+      const start=performance.now();
+      function draw(now){
+        const t=(now-start)/1000;
+        ctx.clearRect(0,0,w,h);
+        ctx.globalAlpha=Math.max(0,Math.min(1,(2.7-t)/.45));
+        for(const p of particles){
+          const x=p.x+p.drift*t+12*Math.sin(t*3+p.angle),y=p.y+p.v*t+65*t*t;
+          if(y< -15||y>h+15)continue;
+          ctx.save();ctx.translate(x,y);ctx.rotate(p.angle+p.spin*t);ctx.fillStyle=p.color;
+          ctx.fillRect(-p.size/2,-p.size/3,p.size,p.size*.65*Math.cos(t*5+p.angle));ctx.restore();
+        }
+        if(t<2.7)frame=requestAnimationFrame(draw);
+      }
+      frame=requestAnimationFrame(draw);
+    }
     function saveModal() {
         const category = document.getElementById('modalCategory').value;
         const indexStr = document.getElementById('modalIndex').value;
         const title = document.getElementById('modalInputTitle').value.trim();
         const sub = document.getElementById('modalInputSub').value.trim();
-        const amount = parseFloat(document.getElementById('modalInputAmount').value) || 0;
+        const amountRaw=document.getElementById('modalInputAmount').value.trim();
+        const amount = parseFloat(amountRaw) || 0;
+        let payoff=null;
         const original = parseFloat(document.getElementById('modalInputOriginal').value) || amount;
         const color = document.getElementById('modalInputColor').value;
 
@@ -9090,6 +9138,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Retain any future debt properties instead of recreating a stripped record.
             const newItem = {...((isEdit && debts[index])||{}),title,sub,amount:kind==='recurring'?Math.abs(amount):amount,original,color:autoColor,kind,
                              apr:aprRaw===''?'':apr,minimumPayment:minRaw===''?'':minimumPayment};
+            const prior=isEdit?debts[index]:null;
+            if(prior&&!cpIsRecurring(prior)&&kind==='debt'&&Number(prior.amount)>0&&amountRaw!==''&&Number.isFinite(Number(amountRaw))&&amount<=0){
+                payoff={title,color:autoColor};newItem.amount=0;
+            }
             if (isEdit) debts[index] = newItem;
             else debts.push(newItem);
         } else if (category === 'budget') {
@@ -9122,6 +9174,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         budgetSelectedIndex = null;
         closeModal();
         renderUI();
+        if(payoff)cpCelebratePayoff(payoff.title,payoff.color,cpDebtEntries().every(({d})=>Number(d.amount)<=0));
     }
 
     function deleteItem() {
