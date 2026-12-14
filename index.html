@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.1 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.2 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -5273,7 +5273,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float shadow=(contact*.13+soft*.075)*fade;
           float mask=smoothstep(-.30,.05,outwards)*(1.-smoothstep(1.45,2.35,outwards))*fade;
           if(mask<.001){
-            gl_FragColor=receiverMode<.5?vec4(.29,.40,.55,shadow):vec4(0.);
+            gl_FragColor=(receiverMode<.5||receiverMode>1.5)?vec4(.29,.40,.55,shadow):vec4(0.);
             return;
           }
           float count=clamp(ceil(arcRange.y*radius/(h*2.35)),1.,5.);
@@ -5331,7 +5331,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float needed=max(max(abs(delta.r),abs(delta.g)),abs(delta.b));
           alpha=max(alpha,mask*needed);
           vec3 outputColor=clamp(displayBase+delta*mask/max(alpha,.0001),0.,1.);
-          gl_FragColor=vec4(outputColor,alpha);
+          if(receiverMode>1.5){
+            float sa=shadow*wash;
+            float combined=alpha+sa*(1.-alpha);
+            vec3 premul=outputColor*alpha+vec3(.29,.40,.55)*sa*(1.-alpha);
+            gl_FragColor=vec4(premul/max(combined,.0001),combined);
+          }else gl_FragColor=vec4(outputColor,alpha);
         }`;
       function link(v,f){
         const vs=shader(gl.VERTEX_SHADER,v),fs=shader(gl.FRAGMENT_SHADER,f),p=gl.createProgram();
@@ -5347,6 +5352,17 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         return {trace,resolve,external,externalPos:external?gl.getAttribLocation(external,'sampleUV'):-1,externalLoc:external?locations(external,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady','reflectedPass','sampleSide']):null,samples,tex,fb,insideTex:gl.createTexture(),insideFB:gl.createFramebuffer(),insideN:0,n:0,key:'',count:0,tracePos:gl.getAttribLocation(trace,'sampleUV'),resolvePos:gl.getAttribLocation(resolve,'aPosition'),t:locations(trace,['shape','tile','clock','level','sourceAxis','sourceRadiance','sourceHalf','sampleWeight','photonLayer','dye','surfaceProfile[0]','uGPUWater','uGPUWaterReady']),r:locations(resolve,['rays','texel','color','bounds','extent','receiverRing','arcRange','timePhase','receiverMode','receiverLevel'])};
       }catch(e){return null;}
     }
+    function cpReceiverPhotonReuse(gpu,chart,arc,extent,size,scale,rgb,start,span){
+      const c=gpu.caustics,history=arc._cpExternalPhoton;
+      const n=Math.max(48,Math.ceil(size*((chart._cpOpticalQuality??1)===0?.35:(chart._cpOpticalQuality??1)<2?.45:.60)));
+      const h=(arc.outerRadius-arc.innerRadius)*.5*scale,radius=(arc.outerRadius+arc.innerRadius)*.5*scale;
+      const signature=[n,extent,radius,h,start,span,...rgb].join(':');
+      const now=chart._cpOpticalFrameTime??performance.now();
+      const filling=(chart._cpEntranceFill??1)<1;
+      const index=chart.getDatasetMeta(0).data.indexOf(arc);
+      const ttl=(filling?150:280)+Math.max(0,index%4)*23;
+      return !!(history&&history.owner===c&&history.signature===signature&&history.n===n&&now-history.time<ttl&&arc._cpPhotonAtlas?.ready);
+    }
     function cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,start,span,time,motion,level,profile){
       const {gl,caustics:c,canvas,buffer}=gpu;if(!c)return false;
       const {x,y,innerRadius:ri,outerRadius:ro}=arc,h=(ro-ri)*.5*scale,radius=(ro+ri)*.5*scale;
@@ -5358,7 +5374,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(!history||history.owner!==c){history=arc._cpExternalPhoton={owner:c,tex:gl.createTexture(),n:0,time:-Infinity};}
         const now=chart._cpOpticalFrameTime??performance.now();
         const signature=[n,extent,radius,h,start,span,...rgb].join(':');
-        const reuse=history.signature===signature&&history.n===n&&now-history.time<((chart._cpEntranceFill??1)<1?150:280)&&arc._cpPhotonAtlas?.ready;
+        const reuse=cpReceiverPhotonReuse(gpu,chart,arc,extent,size,scale,rgb,start,span);
+        if(!reuse&&!profile)return false;
         c.tex=history.tex;c.n=history.n;c.receiverHDR=!!history.hdr;
         gl.activeTexture(gl.TEXTURE0);
         if(!reuse){
@@ -5455,33 +5472,22 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         chart.canvas.dataset.externalCaustics=reuse?'live-resolve-cached-photons':'live-resolve-new-photons';
         chart.canvas.dataset.causticRange=c.receiverHDR?'half-float':'rgba8';
         chart.canvas.dataset.opticalFrame=String(chart._cpOpticalFrameId||0);
-        gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
         gl.useProgram(c.resolve);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(c.resolvePos);gl.vertexAttribPointer(c.resolvePos,2,gl.FLOAT,false,0,0);
         gl.bindTexture(gl.TEXTURE_2D,c.tex);gl.uniform1i(c.r.rays,0);gl.uniform2f(c.r.texel,1/n,1/n);gl.uniform3f(c.r.color,...rgb);
         gl.uniform4f(c.r.bounds,-x,-y,chart.width-x,chart.height-y);gl.uniform1f(c.r.extent,extent);gl.uniform2f(c.r.receiverRing,radius+h,h);gl.uniform2f(c.r.arcRange,start,span);gl.uniform1f(c.r.timePhase,motion?time:0);gl.uniform1f(c.r.receiverLevel,level*scale);
-        gl.uniform1f(c.r.receiverMode,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
-        if(gl.getError()!==gl.NO_ERROR)throw Error('Caustic shadow draw failed');
-        ctx.save();ctx.globalCompositeOperation='source-over';cpProfileStage('receiverCopy',()=>ctx.drawImage(canvas,0,canvas.height-size,size,size,x-extent,y-extent,extent*2,extent*2));ctx.restore();
-        gl.clear(gl.COLOR_BUFFER_BIT);gl.uniform1f(c.r.receiverMode,1);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(c.resolvePos);
+        // Compose shadow and light in one GPU pass at normal focus.
+        // Keep separate layers during dimmed selection to preserve alpha behavior.
+        const combined=ctx.globalAlpha>=.999;
+        if(!combined){
+          gl.uniform1f(c.r.receiverMode,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+          if(gl.getError()!==gl.NO_ERROR)throw Error('Caustic shadow draw failed');
+          ctx.save();ctx.globalCompositeOperation='source-over';cpProfileStage('receiverCopy',()=>ctx.drawImage(canvas,0,canvas.height-size,size,size,x-extent,y-extent,extent*2,extent*2));ctx.restore();
+          gl.clear(gl.COLOR_BUFFER_BIT);
+        }
+        gl.uniform1f(c.r.receiverMode,combined?2:1);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(c.resolvePos);
         if(gl.getError()!==gl.NO_ERROR)throw Error('Caustic light draw failed');
         ctx.save();ctx.globalCompositeOperation='source-over';cpProfileStage('receiverCopy',()=>ctx.drawImage(canvas,0,canvas.height-size,size,size,x-extent,y-extent,extent*2,extent*2));ctx.restore();
-        // Retain only the light projection, never the contact shadow, for
-        // motion-guided presentation between expensive receiver updates.
-        if((chart._cpOpticalQuality??1)===0){
-          try{
-            let light=arc._cpCausticLight;
-            if(!light||light.owner!==gpu)light=arc._cpCausticLight={owner:gpu,canvas:document.createElement('canvas')};
-            const lc=light.canvas;
-            if(lc.width!==size)lc.width=size;if(lc.height!==size)lc.height=size;
-            const cc=lc.getContext('2d');cc.globalCompositeOperation='copy';
-            cc.drawImage(canvas,0,canvas.height-size,size,size,0,0,size,size);
-            light.x=x-extent;light.y=y-extent;light.w=extent*2;light.h=extent*2;
-            light.time=chart._cpOpticalFrameTime??performance.now();
-            light.motion=cpReceiverMotion(arc,light.time);
-            light.landing=cpCausticLanding(arc);
-            light.localLanding=cpCausticLanding(arc,true);
-          }catch(e){arc._cpCausticLight=null;}
-        }
         if(reuse){gl.bindFramebuffer(gl.FRAMEBUFFER,null);return true;}
         // Separate submerged irradiance atlas, cached for the following camera pass.
         let atlas=arc._cpPhotonAtlas;
@@ -5526,6 +5532,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(!receiver||receiver.owner!==gpu){receiver=chart._cpReceiverGPU={owner:gpu,texture:gl.createTexture(),ready:false};}
         // Retain the previous uploaded radiance field for the same visual
         // crossfade already used by the canvas receiver.
+        const uploadNow=chart._cpOpticalFrameTime??performance.now();
+        const live=!!gpu.caustics&&frameSource===chart.canvas;
+        const uploadInterval=(chart._cpEntranceFill??1)<1?65:95;
+        if(live&&receiver.ready&&receiver.sourceWidth===frameSource.width&&receiver.sourceHeight===frameSource.height&&uploadNow-(receiver.uploadTime??-Infinity)<uploadInterval&&!chart._cpFocusFrame&&!chart._cpWaterGlintFrame){
+          gpu.receiverTexture=receiver.texture;gpu.receiverChart=chart;gpu.receiverReady=true;return;
+        }
         if(receiver.ready&&frameSource!==chart.canvas){
           const old=receiver.texture;
           receiver.texture=receiver.previousTexture||gl.createTexture();
@@ -5559,7 +5571,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           receiver.width=width;receiver.height=height;
         }
         gpu.receiverChart=chart;
-        gpu.receiverReady=true;receiver.ready=true;
+        gpu.receiverReady=true;receiver.ready=true;receiver.uploadTime=uploadNow;receiver.sourceWidth=frameSource.width;receiver.sourceHeight=frameSource.height;
       }catch(e){if(chart._cpReceiverGPU)chart._cpReceiverGPU.ready=false;gpu.receiverReady=false;gpu.receiverChart=null;}
       finally{gl.activeTexture(gl.TEXTURE0);}
     }
@@ -8179,6 +8191,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const arcSpan=Math.min(Math.PI*2,span-2*gap);
         const full=arcSpan>=Math.PI*2-.001;
         const simTime=motion?(now*.001)%300:0;
+        // Fast receiver resolve bypasses CPU wave sampling, scene uniforms,
+        // fluid dispatch and profile construction when the photons are reusable.
+        if(projection&&gpu.caustics&&cpReceiverPhotonReuse(gpu,chart,arc,extent,size,scale,rgb,startAngle+gap,arcSpan)){
+          if(cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,startAngle+gap,arcSpan,simTime,motion,cpEntranceLevel(chart,arc),null)){
+            cpProfileRate(chart,'receiverResolve');return true;
+          }
+        }
         const waveUniform=new Float32Array(16);
         if(motion)waves.slice(-4).forEach((w,j)=>{
           const age=Math.max(0,(now-w.time)*.001);
