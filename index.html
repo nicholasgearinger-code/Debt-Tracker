@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.11.1 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.11.2 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -3819,8 +3819,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             // Adapt presentation first when overloaded; recover it independently of material tiles.
             if((chart._cpOpticalQuality??1)===0&&chart._cpDrawCount%30===0){
-              const material=chart._cpMaterialScale??1,current=Math.max(material,chart._cpPresentationScale??.55);
-              if(chart._cpFrameInterval>38||chart._cpDrawMs>27){chart._cpPresentationScale=Math.max(material,current-.05);chart._cpPresentationHeadroom=0;}
+              const material=chart._cpMaterialScale??1,current=Math.max(material,chart._cpPresentationScale??.70);
+              if(chart._cpFrameInterval>42||chart._cpDrawMs>29){chart._cpPresentationScale=Math.max(material,.55,current-.05);chart._cpPresentationHeadroom=0;}
               else if(chart._cpFrameInterval<34.5&&chart._cpDrawMs<15){chart._cpPresentationHeadroom=(chart._cpPresentationHeadroom||0)+1;if(chart._cpPresentationHeadroom>=3){chart._cpPresentationScale=Math.min(1,current+.05);chart._cpPresentationHeadroom=0;}}
               else chart._cpPresentationHeadroom=0;
             }
@@ -3828,8 +3828,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             if((chart._cpOpticalQuality??1)===0&&chart._cpDrawCount%30===0){
               const current=chart._cpMaterialScale??1;
               const levels=[.35,.40,.45,.50,.60,.70,.80,.90,1];
-              const ix=levels.indexOf(current);
-              if((chart._cpFrameInterval>38||chart._cpDrawMs>29)&& (chart._cpPresentationScale??.55)<=current+.001){
+              const ix=levels.reduce((best,v,i)=>Math.abs(v-current)<Math.abs(levels[best]-current)?i:best,0);
+              if((chart._cpFrameInterval>38||chart._cpDrawMs>29)&& (chart._cpPresentationScale??.70)<=Math.max(.55,current)+.001){
                 chart._cpMaterialScale=levels[Math.max(0,ix-(chart._cpFrameInterval>55?2:1))];chart._cpResolutionHeadroom=0;
               }else if(chart._cpFrameInterval<34.5&&chart._cpDrawMs<17){
                 chart._cpResolutionHeadroom=(chart._cpResolutionHeadroom||0)+1;
@@ -4640,7 +4640,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec4 temporal=texture2D(temporalScene,uv);
           float agree=exp(-abs(temporal.a-src.a)*32.)*exp(-length(temporal.rgb-src.rgb)/(.08+length(src.rgb)));
           src.rgb=mix(src.rgb,temporal.rgb,.38*temporalReady*agree);
-          vec3 b=texture2D(smallBloom,uv).rgb*.98+texture2D(wideBloom,uv).rgb*.49;
+          vec3 b=texture2D(smallBloom,uv).rgb*1.05+texture2D(wideBloom,uv).rgb*.25;
           float bloomAlpha=clamp(max(b.r,max(b.g,b.b))*.8,0.,.35);
           float a=src.a+(1.-src.a)*bloomAlpha;
           vec3 color=cpDisplay((src.rgb+b)/max(a,.0001));
@@ -4754,7 +4754,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         vec3 sigma;
         if(n.r>.95&&n.g>.62&&n.g>n.b*1.23){
           // Champagne: preserve red and green, preferentially absorb blue.
-          sigma=vec3(.10,.32,1.48);
+          sigma=vec3(.055,.48,2.05);
         }else if(n.g>=n.b*.88&&n.g>n.r*1.28){
           // Aqua/teal: preserve green and blue transmission.
           float teal=smoothstep(.95,1.40,n.g/max(n.b,.001));
@@ -4762,7 +4762,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }else if(n.b>.95&&n.r<n.b*.60&&n.g>n.r*1.15){
           // Sapphire: stronger red absorption, luminous cyan in thinner paths.
           float aqua=smoothstep(.60,.94,n.g);
-          sigma=mix(vec3(2.45,.60,.24),vec3(1.92,.29,.16),aqua);
+          sigma=mix(vec3(2.85,.78,.16),vec3(2.15,.32,.10),aqua);
         }else if(n.b>.90&&n.r>.60){
           // Amethyst: green absorbs more strongly than red and blue.
           sigma=vec3(.64,1.35,.14);
@@ -5311,9 +5311,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 shadowColor=shadowRGB/max(shadowAlpha,.0001);
           shadowAlpha=min(shadowAlpha,.24)*fade;
           // Soft exposure roll-off and radial falloff prevent a rectangular white receiver wash.
-          float spill=1.-smoothstep(h*.36,h*1.95,outward);
-          float focusWeight=.12+.88*max(ridge,localPeak);
-          float causticAlpha=(1.-exp(-peak*1.12))*fade*mask*spill*.84*focusWeight;
+          float spill=1.-smoothstep(h*.25,h*1.70,outward);
+          float focusWeight=.025+.975*pow(max(ridge,localPeak),1.65);
+          float causticAlpha=(1.-exp(-peak*1.42))*fade*mask*spill*.88*focusWeight;
           // Composite contact shadows and projected light separately. Normal
           // alpha blending tinted photons onto the pale card made them darker.
           if(receiverMode<.5)gl_FragColor=vec4(shadowColor,shadowAlpha);
@@ -6826,16 +6826,18 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             // Reference-matched jewel lighting: separate dense dye from bright
             // transmitted color, and exaggerate existing wave-driven ray focus.
-            vec3 jewelHue=pow(clamp(base,vec3(.025),vec3(1.)),vec3(.68));
+            vec3 jewelHue=pow(clamp(base,vec3(.025),vec3(1.)),vec3(.85));
+            if(uColor.b>uColor.r*1.35&&uColor.b>uColor.g*1.15)jewelHue=mix(jewelHue,vec3(.025,.70,1.),.48);
+            if(uColor.r>uColor.b*1.45&&uColor.g>uColor.b*1.15)jewelHue=mix(jewelHue,vec3(1.,.56,.065),.46);
             vec3 jewelTint=mix(jewelHue,vec3(1.),.18);
             float jewelDepth=smoothstep(.10,1.35,lightPath);
             float jewelLower=smoothstep(-.38,.90,radial.y);
             float jewelFocus=clamp(internalPeak*.40+focusPeak*.12,0.,1.6);
             float jewelSurface=smoothstep(.04,.65,surfaceBand)*(.35+.65*clamp(surfaceGlint*.55,0.,1.));
-            float jewelEdge=exp(-pow((abs(opticalU)-.78)*3.8,2.));
+            float jewelEdge=exp(-pow((abs(opticalU)-.84)*6.2,2.));
             float jewelBeam=(.10+.58*jewelLower)*jewelEdge*(.40+.60*faceDepth);
             water*=mix(1.04,.78,jewelDepth);
-            water+=jewelHue*(jewelBeam*.72+jewelFocus*.42+jewelSurface*.55)*wet;
+            water+=jewelHue*(jewelBeam*.96+jewelFocus*.30+jewelSurface*.68)*wet;
             water+=jewelTint*pow(clamp(jewelFocus*.72+jewelSurface*.75,0.,1.),3.)*.65*wet;
             vec3 col=mix(air,water,wet);
             vec3 indirect=cpIndirectReceiver(p,normal,halfW);
@@ -6906,7 +6908,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float rollMask=exp(-pow((u-rollCenter)*3.1,2.))*wet*smoothstep(.18,.65,thickness);
             vec3 rollRadiance=cpVisibleReflection(rollR)+vec3(.64,.90,1.)*rollLight;
             // Reference-directed curved internal reflector, integrated into the wet material.
-            col+=rollRadiance*jewelTint*rollMask*(.18+.52*jewelLower)*(.35+.65*rollF);
+            float rollCore=exp(-pow((u-rollCenter)*8.5,2.));
+            col+=rollRadiance*jewelTint*rollMask*(.08+.30*jewelLower)*(.35+.65*rollF);
+            col+=jewelTint*rollCore*rollMask*(.18+.75*jewelLower)*clamp(rollLight*.65+.25,0.,1.4);
             float peakEnergy=max(0.,glintEnergy+crestEnergy*(1.-uLiveSpecularSplit*.75));
             float spreadGate=pow(.5+.5*sin(angle*5.3+clock*.28),7.);
             float broadBevel=exp(-pow(abs((sdf+glassWidth)/max(1.4,halfW*.065)),2.));
@@ -7615,7 +7619,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         // Phase 26.7.3: presentation resolution is independent of the costly
         // cached material tiles. Increase gradually, not straight to native.
         const material=chart._cpMaterialScale??1;
-        const presentation=Math.max(material,Math.min(1,chart._cpPresentationScale??.55));
+        const presentation=Math.max(material,Math.min(1,chart._cpPresentationScale??.70));
         const dpr=Math.min(chart.currentDevicePixelRatio||1,2048/Math.max(chart.width,chart.height))*presentation;
         chart.canvas.dataset.presentationScale=String(presentation);
         const w=Math.max(1,Math.ceil(chart.width*dpr)),h=Math.max(1,Math.ceil(chart.height*dpr));
