@@ -3089,6 +3089,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 .cp-payoff-celebration{position:fixed;inset:0;z-index:9999;pointer-events:none;overflow:hidden}
 .cp-payoff-celebration canvas{position:absolute;inset:0;width:100%;height:100%}
 .cp-payoff-toast{position:absolute;top:calc(env(safe-area-inset-top,0px) + 24px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);box-sizing:border-box;text-align:center;padding:16px 24px;border-radius:22px;background:#f3fff9;color:#14543e;border:1px solid #a9e4cc;box-shadow:0 8px 30px #14543e30}
+.cp-payoff-toast.cp-payoff-premium{top:calc(env(safe-area-inset-top,0px) + 36px);padding:18px 24px 20px;background:linear-gradient(155deg,#ffffff,#effaf5);border-color:#fff;box-shadow:0 12px 45px #235c4930,inset 0 1px 0 #fff;animation:cpPayoffToastIn .7s cubic-bezier(.2,.85,.25,1) both}
+.cp-payoff-premium .cp-payoff-check{margin:0 auto 10px;width:48px;height:48px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(145deg,#e4f8ed,#b6e7ce);border:1px solid #fff;color:#21815c;font-size:29px;font-weight:700;box-shadow:0 0 25px #b7e6bd99;animation:cpPayoffCheckIn .8s cubic-bezier(.18,.85,.3,1.35) both}
+.cp-payoff-premium small{display:block;font-size:9px;font-weight:700;letter-spacing:.17em;color:#56866e;margin-bottom:5px}
+@keyframes cpPayoffToastIn{from{opacity:0;transform:translate(-50%,-12px) scale(.94)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@keyframes cpPayoffCheckIn{from{transform:scale(.55);opacity:0}to{transform:scale(1);opacity:1}}
+@media(prefers-reduced-motion:reduce){.cp-payoff-toast.cp-payoff-premium,.cp-payoff-premium .cp-payoff-check{animation:none}}
 .cp-payoff-toast strong,.cp-payoff-toast span{display:block;overflow-wrap:anywhere}
 .cp-payoff-toast strong{font-size:20px;font-weight:750}
 .cp-payoff-toast span{font-size:13px;margin-top:4px}
@@ -3759,7 +3765,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.10.1 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.10.2 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -9073,37 +9079,70 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     let cpPayoffCelebrationCleanup=null;
     function cpCelebratePayoff(title,color,allClear,test=false){
       cpPayoffCelebrationCleanup?.();
-      const root=document.createElement('div');
-      root.className='cp-payoff-celebration';
-      root.setAttribute('role','status');
-      const message=document.createElement('div');message.className='cp-payoff-toast';
+      const root=document.createElement('div');root.className='cp-payoff-celebration';root.setAttribute('role','status');
+      const message=document.createElement('div');message.className='cp-payoff-toast cp-payoff-premium';
+      const mark=document.createElement('div');mark.className='cp-payoff-check';mark.textContent='✓';mark.setAttribute('aria-hidden','true');
+      const label=document.createElement('small');label.textContent=test?'CELEBRATION PREVIEW':'MILESTONE ACHIEVED';
       const heading=document.createElement('strong');heading.textContent=allClear?'Debt free!':title+' paid off!';
-      const detail=document.createElement('span');detail.textContent=test?'Test celebration · no balances changed.':allClear?'Every debt balance is cleared.':'Debt eliminated. A milestone worth celebrating.';
-      message.append(heading,detail);root.append(message);document.body.append(root);
+      const detail=document.createElement('span');detail.textContent=test?'Test celebration · no balances changed.':allClear?'Every debt balance is cleared.':'One step closer to financial freedom.';
+      message.append(mark,label,heading,detail);root.append(message);document.body.append(root);
       const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const canvas=document.createElement('canvas');let frame=0,timer=0;
+      let frame=0,timer=0;
       const cleanup=()=>{cancelAnimationFrame(frame);clearTimeout(timer);root.remove();if(cpPayoffCelebrationCleanup===cleanup)cpPayoffCelebrationCleanup=null;};
-      cpPayoffCelebrationCleanup=cleanup;
-      timer=setTimeout(cleanup,3200);
+      cpPayoffCelebrationCleanup=cleanup;timer=setTimeout(cleanup,4800);
       if(reduced)return;
-      root.prepend(canvas);
+      const canvas=document.createElement('canvas');canvas.setAttribute('aria-hidden','true');root.prepend(canvas);
       const ctx=canvas.getContext('2d');if(!ctx)return;
       const w=window.innerWidth,h=window.innerHeight,dpr=Math.min(1.5,window.devicePixelRatio||1);
       canvas.width=Math.ceil(w*dpr);canvas.height=Math.ceil(h*dpr);ctx.scale(dpr,dpr);
-      const palette=[validDebtHex(color)?color:'#38bdf8','#ffd166','#ffffff','#74d9c9','#a9c8ff'];
-      const particles=Array.from({length:allClear?110:65},(_,i)=>({x:Math.random()*w,y:-20-Math.random()*h*.55,v:90+Math.random()*170,drift:(Math.random()-.5)*95,spin:(Math.random()-.5)*7,angle:Math.random()*6.28,size:4+Math.random()*6,color:palette[i%palette.length]}));
-      const start=performance.now();
+      const palette=[validDebtHex(color)?color:'#8EC5EC','#D7B25B','#F5E5AD','#8EC5EC','#9DDBC4','#C5B6E4','#F5F8FC'];
+      const rand=(a,b)=>a+Math.random()*(b-a);
+      const count=allClear?180:144,particles=[];
+      // Staggered shower plus a two-sided upward burst. Each piece has its own
+      // drag, terminal velocity, two-axis tumble and directional foil highlight.
+      for(let i=0;i<count;i++){
+        const burst=i<count*.40,depth=rand(.55,1.25),kind=Math.random(),side=i%2?1:-1;
+        particles.push({burst,depth,kind,color:palette[i%palette.length],delay:burst?rand(0,.18):rand(.06,1.85),
+          x:burst?w*(side>0?.79:.21)+rand(-18,18):rand(-12,w+12),y:burst?Math.min(h*.47,360):rand(-70,-10),
+          vx:burst?-side*rand(110,300):rand(-45,45),vy:burst?rand(-490,-290):rand(45,135),
+          terminal:rand(135,300)*depth,g:rand(390,610),drag:rand(.7,1.8),wind:rand(-34,34),
+          size:rand(5,11)*depth,phase:rand(0,6.283),rot:rand(0,6.283),spin:rand(-6,6),flip:rand(3,9),pitch:rand(1.5,5),active:false});
+      }
+      particles.sort((a,b)=>a.depth-b.depth);
+      const start=performance.now();let previous=start,slow=0,quality=1;
       function draw(now){
-        const t=(now-start)/1000;
+        const t=(now-start)/1000,rawDt=Math.max(0,(now-previous)/1000),dt=Math.min(.05,rawDt);previous=now;
+        if(rawDt>.044)slow++;else slow=Math.max(0,slow-1);
+        if(slow>=7){quality=Math.max(.65,quality-.1);slow=0;}
         ctx.clearRect(0,0,w,h);
-        ctx.globalAlpha=Math.max(0,Math.min(1,(2.7-t)/.45));
-        for(const p of particles){
-          const x=p.x+p.drift*t+12*Math.sin(t*3+p.angle),y=p.y+p.v*t+65*t*t;
-          if(y< -15||y>h+15)continue;
-          ctx.save();ctx.translate(x,y);ctx.rotate(p.angle+p.spin*t);ctx.fillStyle=p.color;
-          ctx.fillRect(-p.size/2,-p.size/3,p.size,p.size*.65*Math.cos(t*5+p.angle));ctx.restore();
+        const fade=Math.max(0,Math.min(1,(4.5-t)/.65));
+        for(let i=0;i<particles.length;i++){
+          const p=particles[i];if(t<p.delay)continue;
+          const step=p.active?dt:Math.min(dt,t-p.delay);p.active=true;
+          p.vx+=(p.wind+Math.sin(t*3+p.phase)*30-p.vx*p.drag)*step;
+          p.vy+=(p.g-(p.vy>0?p.g*p.vy/p.terminal:0))*step;
+          p.x+=p.vx*step;p.y+=p.vy*step;p.rot+=p.spin*step;
+          if(p.y>h+40||p.y< -45||p.x< -45||p.x>w+45||(quality<1&&i%10>=Math.ceil(quality*10)))continue;
+          const flip=Math.cos(t*p.flip+p.phase),pitch=Math.cos(t*p.pitch+p.phase*.7);
+          const sx=Math.max(.075,Math.abs(flip)),sy=Math.max(.25,Math.abs(pitch));
+          const shine=Math.pow(Math.max(0,Math.cos(t*p.flip+p.phase+.55)),5);
+          ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.scale(sx,sy);
+          ctx.globalAlpha=fade*(.72+.28*Math.min(1,p.depth))*(flip<0?.76:1);
+          ctx.fillStyle=p.color;const z=p.size;
+          if(p.kind<.64){
+            ctx.fillRect(-z*.5,-z*.8,z,z*1.6);
+            ctx.fillStyle='rgba(255,255,255,'+(.12+shine*.72)+')';ctx.fillRect(-z*.5,-z*.8,z*.35,z*1.6);
+          }else if(p.kind<.91){
+            ctx.beginPath();ctx.moveTo(-z*.26,-z*1.35);ctx.bezierCurveTo(z*.9,-z*.7,-z*.9,z*.5,z*.3,z*1.35);
+            ctx.lineTo(z*.7,z*1.35);ctx.bezierCurveTo(-z*.45,z*.5,z*1.3,-z*.7,z*.14,-z*1.35);ctx.closePath();ctx.fill();
+            ctx.strokeStyle='rgba(255,255,255,'+(.18+shine*.65)+')';ctx.lineWidth=.7;ctx.stroke();
+          }else{
+            ctx.beginPath();for(let j=0;j<10;j++){const angle=j*Math.PI/5-Math.PI/2,rad=z*(j%2?.29:.7);const x=Math.cos(angle)*rad,y=Math.sin(angle)*rad;if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.closePath();ctx.fill();
+            ctx.fillStyle='rgba(255,255,255,'+shine*.7+')';ctx.fill();
+          }
+          ctx.restore();
         }
-        if(t<2.7)frame=requestAnimationFrame(draw);
+        if(t<4.5)frame=requestAnimationFrame(draw);else ctx.clearRect(0,0,w,h);
       }
       frame=requestAnimationFrame(draw);
     }
