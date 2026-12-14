@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.11.7 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.11.8 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -4762,7 +4762,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         float local=atan(sin(phase),cos(phase));
         float center=.30+.22*cos(local*1.5)+.10*sin(a*5.+t*.38);
         float bend=r-center;
-        float envelope=exp(-local*local*1.65);
+        float envelope=exp(-local*local*1.32);
         float core=exp(-bend*bend*88.)*envelope;
         float pocket=exp(-bend*bend*9.)*envelope;
         float hot=exp(-bend*bend*150.-local*local*25.);
@@ -4770,8 +4770,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         float q=atan(sin(phase+1.25),cos(phase+1.25));
         float secondary=r+.48-.13*cos(q*2.);
         float secondaryGate=exp(-q*q*3.5);
-        core+=exp(-secondary*secondary*72.)*secondaryGate*.28;
-        pocket+=exp(-secondary*secondary*8.)*secondaryGate*.32;
+        core+=exp(-secondary*secondary*72.)*secondaryGate*.47;
+        pocket+=exp(-secondary*secondary*8.)*secondaryGate*.50;
         return clamp(vec3(core,pocket,hot),0.,1.);
       }
     `;
@@ -5307,8 +5307,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float fieldGate=1.-smoothstep(arcRange.y*.5,arcRange.y*.5+.18,fieldArc);
           float fieldOut=outward/max(h,1.);
           vec3 projectedField=cpJewelField(fieldAngle-.10*fieldOut, .52-fieldOut*.55,timePhase);
-          float fieldSupport=smoothstep(.002,.025,density)*fieldGate*smoothstep(-.12,.06,fieldOut)*(1.-smoothstep(.55,1.45,fieldOut));
-          float fieldEnergy=(projectedField.x*.65+projectedField.z*2.10+projectedField.y*.35)*fieldSupport;
+          float fieldSupport=smoothstep(.0015,.020,density)*fieldGate*smoothstep(-.12,.06,fieldOut)*(1.-smoothstep(.55,1.45,fieldOut));
+          float fieldEnergy=(projectedField.x*.90+projectedField.z*2.65+projectedField.y*.55)*fieldSupport;
           irradiance+=mix(cpJewelTint(color),vec3(1.),projectedField.z*.75)*fieldEnergy;
           float peak=max(irradiance.r,max(irradiance.g,irradiance.b));
           vec3 chroma=irradiance/max(peak,.0001);
@@ -6885,12 +6885,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float fieldRadial=opticalU+clamp(dot(ray.xy,radial),-.8,.8)*.22+clamp(curvature*.035,-.10,.10);
             vec3 field=cpJewelField(angle,fieldRadial,clock);
             float fieldWet=cavity*smoothstep(.025,.22,thickness);
-            float fieldBias=.30+.70*jewelLower;
+            float fieldBias=.48+.52*jewelLower;
             float glowCore=field.x*fieldWet*fieldBias*wet;
             vec3 fieldTint=cpJewelTint(uColor);
-            water+=fieldTint*field.y*fieldWet*fieldBias*1.05;
-            water+=mix(fieldTint,vec3(1.),.40)*field.x*fieldWet*fieldBias*.82;
-            water+=mix(fieldTint,vec3(1.),.94)*field.z*fieldWet*fieldBias*2.15;
+            water+=fieldTint*field.y*fieldWet*fieldBias*1.38;
+            water+=mix(fieldTint,vec3(1.),.48)*field.x*fieldWet*fieldBias*1.08;
+            water+=mix(fieldTint,vec3(1.),.94)*field.z*fieldWet*fieldBias*2.65;
             vec3 col=mix(air,water,wet);
             vec3 indirect=cpIndirectReceiver(p,normal,halfW);
             col+=(indirect*(.14+.27*fresnel)+indirect*exp(-extinction*thickness*.42)*wet*.24)*(1.-uLiveSpecularSplit*.35);
@@ -6921,6 +6921,20 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float shellInner=exp(-pow(abs((sdf+glassWidth)/max(1.05,halfW*.045)),2.));
             float bevelBody=exp(-pow(abs((sdf+glassWidth*.50)/max(glassWidth*.47,1.)),2.));
             float bevelLight=.30+.70*pow(.5+.5*cos(angle+2.1),2.);
+            // 26.11.8: glossy dielectric clear coat coupled to the focal liquid.
+            // Reuse the reflected view and cavity geometry; no extra pass.
+            float coatFacing=clamp(abs(dot(view,normal)),0.,1.);
+            float coatF=.04+.96*pow(1.-coatFacing,5.);
+            float coatRegion=clamp(bevelBody*.75+shellInner*.65+shellEdge*.42,0.,1.);
+            float coatGloss=clamp(studioResponse*.42,0.,1.8);
+            vec3 coatWhite=mix(vec3(.76,.91,1.),vec3(1.),smoothstep(.15,1.1,coatGloss));
+            float coatWet=wet*cavity*smoothstep(.015,.18,thickness);
+            vec3 coatField=cpJewelField(angle,sign(u)*.52,clock);
+            float coatEnergy=(coatField.y*.60+coatField.x*.50+coatField.z*.85)*coatWet*fieldBias;
+            vec3 coatTint=mix(fieldTint,vec3(1.),.20+.42*coatField.z);
+            col+=coatWhite*coatRegion*(.15+.60*coatF)*(.28+.72*coatGloss);
+            col+=coatTint*coatRegion*coatEnergy*(.28+.75*coatF);
+            col+=mix(coatTint,vec3(1.),.75)*shellInner*coatField.z*coatWet*.80;
             // Band-limit surface highlights to the material pixel footprint.
             float surfaceAA=max(.014,.85/max(halfW,1.));
             float frontWidth=sqrt(1./1050.+surfaceAA*surfaceAA);
