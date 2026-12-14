@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.11 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.12 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -5302,15 +5302,21 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float power=wet*(.20+.80*smoothstep(-.5,.8,sin(a)))*(.48+.52*field.y);
             // Irregular, tapered fold pairs rather than repeated symmetric stars.
             float magnification=1.+.42*smoothstep(-.35,1.1,x);
-            float width=(.032+.032*abs(x))*spread;
-            float stretch=1.25+.55*smoothstep(-.3,1.2,x);
-            float window=exp(-x*x*1.15-y*y*.72/(stretch*stretch));
-            float b1=y/magnification-(.62+.25*sin(k*2.3+timePhase*.4))*x-.62*x*x;
-            float b2=y/magnification+(.93+.18*cos(k*2.1))*x-.34*x*x;
-            float d1=b1/width,d2=b2/(width*1.25);
-            float fold=(exp(-d1*d1)+.65*exp(-d2*d2))*window/spread;
-            float core=exp(-x*x*48.-y*y*85.);
-            float pool=exp(-x*x*3.4-y*y*4.5);
+            // Phase 26.12.4.3a.12: high-contrast caustic focusing.
+            // Keep a receiver-pixel footprint floor and existing roughness normalization.
+            float pixelFloor=2.*extent*max(texel.x,texel.y)/h*.45;
+            float width=max(pixelFloor,(.024+.024*abs(x))*spread);
+            float stretch=1.18+.48*smoothstep(-.25,1.1,x);
+            float window=exp(-x*x*1.35-y*y*.95/(stretch*stretch));
+            float b1=y/magnification-(.68+.27*sin(k*2.3+timePhase*.4))*x-.74*x*x;
+            float b2=y/magnification+(.98+.20*cos(k*2.1))*x-.40*x*x;
+            float d1=b1/width,d2=b2/(width*1.18);
+            float foldA=exp(-d1*d1),foldB=exp(-d2*d2);
+            float fold=pow(clamp((foldA+.58*foldB)*window,0.,1.),1.18)/spread;
+            float focusWeight=smoothstep(.10,1.10,abs(x)+.18*abs(y));
+            float core=exp(-x*x*82.-y*y*145.)*(.55+.45*focusWeight);
+            float microCore=exp(-x*x*170.-y*y*290.)*smoothstep(.16,.90,fold);
+            float pool=exp(-x*x*4.6-y*y*6.4);
             // Phase 26.12.4.3a.6: a weaker second curved-interface return.
             // Analytic lobe and signed spectral edge; no new receiver samples.
             float grazing=smoothstep(.05,1.05,abs(x)+.30*abs(y));
@@ -5327,15 +5333,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float bend=.13+.12*sin(y*.95+k*1.7+timePhase*.48);
             float arcD=(x-bend)/arcWidth;
             float arcEnvelope=exp(-y*y*.30/(stretch*stretch));
-            ribbon+=power*exp(-arcD*arcD)*arcEnvelope*(.45+.55*field.y)/spread;
+            ribbon+=power*exp(-arcD*arcD)*arcEnvelope*(.40+.60*field.y)/(spread*.92);
             // Near-field colored irradiance, with finite-source distance falloff.
             float nearDist=max(0.,outwards);
             float nearField=1./(1.+nearDist*nearDist*5.+y*y*.65);
             indirect+=power*nearField*arcEnvelope;
-            pools+=power*pool;
-            ridges+=power*fold;
-            cores+=power*core;
-            bloom+=power*(exp(-x*x*7.-y*y*10.)*.65+fold*.08);
+            pools+=power*pool*.72;
+            ridges+=power*fold*(1.18+.28*focusWeight);
+            cores+=power*(core+microCore*1.15);
+            bloom+=power*(exp(-x*x*8.5-y*y*13.)*.24+fold*.028);
           }
           // Retain a modest contribution from the actual transmitted/reflected photon field.
           vec3 traced=texture2D(rays,uv).rgb;
@@ -5353,14 +5359,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float retention=.29/(1.+max(0.,outwards)*1.4);
           float bounce=firstBounce*(1.+retention+retention*retention);
           // Partition the local return between diffuse and directional lobes.
-          vec3 reflection=chroma*(pools*.42+secondary*.24+ribbon*.25+bounce*.80);
-          float directional=.78+.22*receiverFacing;
-          vec3 radiance=tint*(bloom*.42+ridges*1.45)+vec3(1.)*(cores*2.35+ridges*.28);
-          radiance+=mix(tint,vec3(.90,.96,1.),.45)*secondary*.46;
-          radiance+=mix(tint,vec3(1.),.28)*min(ribbon,1.5)*.72;
-          radiance*=directional*(1.+receiverF*.45);
-          radiance+=mix(tint,vec3(1.),receiverF)*bounce*.32;
-          radiance=max(vec3(0.),radiance+dispersion)+traced*photonSupport*.38;
+          vec3 reflection=chroma*(pools*.30+secondary*.18+ribbon*.20+bounce*.70);
+          float directional=.82+.18*receiverFacing;
+          vec3 radiance=chroma*(bloom*.18+ridges*1.72)+vec3(1.)*(cores*3.65+ridges*.14);
+          radiance+=mix(chroma,vec3(.92,.97,1.),.34)*secondary*.30;
+          radiance+=mix(chroma,vec3(1.),.18)*min(ribbon,1.35)*.46;
+          radiance*=directional*(1.+receiverF*.38);
+          radiance+=mix(chroma,vec3(1.),receiverF)*bounce*.24;
+          radiance=max(vec3(0.),radiance+dispersion)+traced*photonSupport*.46;
           float strength=max(radiance.r,max(radiance.g,radiance.b));
           float wash=1.-clamp(strength*.25+bounce*.30,0.,.68)*mask;
           if(receiverMode<.5){gl_FragColor=vec4(.29,.40,.55,shadow*wash);return;}
@@ -5377,11 +5383,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // Phase 26.12.4.3a.11: chromatic reflected image on the pale satin substrate.
           // Separate colored penumbra from the white focal core; a purely additive
           // highlight on an almost-white background cannot preserve saturated hue.
-          float coloredFootprint=clamp(pools*.46+bounce*.95+ribbon*.22+secondary*.10+photonSupport*.12,0.,.62);
-          float whiteCore=1.-exp(-cores*2.8-ridges*.16);
-          vec3 reflectedHue=cpDisplay(mix(chroma,vec3(1.),.10)*.82);
-          vec3 reflectedColor=mix(displayLit,reflectedHue,coloredFootprint*(1.-whiteCore));
-          float alpha=mask*clamp(1.-exp(-(strength+pools*.35+bounce+coloredFootprint*.48)*1.9),0.,.98);
+          float coloredFootprint=clamp(pools*.28+bounce*.72+ribbon*.18+secondary*.08+photonSupport*.10,0.,.50);
+          float whiteCoreMask=clamp(cores*1.45+ridges*.08,0.,1.);
+          vec3 reflectedColor=mix(displayLit,cpDisplay(chroma*.95),coloredFootprint*(1.-whiteCoreMask*.88));
+          reflectedColor=mix(reflectedColor,vec3(1.),clamp(cores*.68+ridges*.04,0.,.78));
+          float alpha=mask*clamp(1.-exp(-(strength+pools*.20+bounce+coloredFootprint*.24+cores*.34)*2.15),0.,.98);
           vec3 delta=reflectedColor-displayBase;
           float needed=max(max(abs(delta.r),abs(delta.g)),abs(delta.b));
           alpha=max(alpha,mask*needed);
