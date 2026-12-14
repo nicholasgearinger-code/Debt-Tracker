@@ -2,7 +2,11 @@
 name: Deploy static content to Pages
 
 on:
-  # Branch-based Pages publishing is managed by GitHub; manual recovery only.
+  # Retry publishing after the resolved GitHub incident.
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/static.yml"
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
@@ -30,11 +34,15 @@ jobs:
         uses: actions/checkout@v4
       - name: Setup Pages
         uses: actions/configure-pages@v5
+      - name: Prepare static site
+        run: |
+          mkdir -p _site
+          cp index.html clearpath-auth.js supabase-config.js overview.js sw.js manifest.json .nojekyll _site/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
           # Upload entire repository
-          path: '.'
+          path: '_site'
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Deploy to GitHub Pages
         id: deployment
