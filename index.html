@@ -3741,7 +3741,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.8 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.8.1 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -4087,7 +4087,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     function cpEntranceMotion(chart,arc,base){
       if(!Number.isFinite(chart._cpEntranceElapsed)||cpWaterMotion.matches)return base;
       const p=cpEntranceProgress(chart,arc),time=chart._cpEntranceElapsed;
-      const energy=time<2.8?Math.sin(Math.PI*p)*.92:Math.exp(-3.0*(time-2.8))*.12;
+      const energy=time<2.8?Math.min(1,p*8)*(.48+.52*Math.sin(Math.PI*p)):Math.exp(-2.7*(time-2.8))*.48;
       const phase=arc.startAngle*2.31+arc.endAngle*.73;
       const field=arc._cpEntranceField||(arc._cpEntranceField=new Float32Array(base.length));
       const mask=arc._cpEntranceMask||(arc._cpEntranceMask=new Uint8Array(base.length));
@@ -4095,13 +4095,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       let sum=0,count=0;
       for(let i=0;i<base.length;i++){
         const u=i/Math.max(1,base.length-1);
-        const w=energy*(.21*Math.sin(u*8.4-time*8.2+phase)+.09*Math.sin(u*15.7+time*12.5-phase)+.06*Math.sin(u*25.1-time*17.1));
+        const travel=u*10.5-time*7.6+phase;
+        const reflected=u*10.5+time*7.6-phase;
+        const w=energy*(.42*Math.sin(travel)+.24*Math.sin(reflected)+.13*Math.cos(2*travel)+.09*Math.sin(u*24.1-time*13.5));
         field[i]=w;
         mask[i]=cpEntranceSurfaceActive(arc,arc.outerRadius*(2*u-1),level)?1:0;
         if(mask[i]){sum+=w;count++;}
       }
-      const mean=count?sum/count:0;
-      for(let i=0;i<base.length;i++)field[i]=Math.max(-.40,Math.min(.40,base[i]+field[i]-mean));
+      const mean=count>1?sum/count:0;
+      for(let i=0;i<base.length;i++)field[i]=Math.max(-.66,Math.min(.66,base[i]+field[i]-mean));
       return field;
     }
     function cpEntranceLevel(chart,arc){
@@ -4377,7 +4379,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         for(let i=0;i<48;i++){
           const a=start+span*random(),rr=R+(random()-.5)*1.35;
           const x=rr*Math.cos(a),y=rr*Math.sin(a),z=(random()-.5)*.65;
-          const rad=.045+.085*Math.pow(random(),2);
+          const rad=.045+.085*Math.pow(random(),2)+(entrance===null?0:.045*Math.sin(Math.PI*entrance));
           if(clearance(x,y,z)>rad*1.5)return {x,y,z,rad,vx:0,vy:0,vz:0,age:0,life:7+random()*8};
         }
         return null;
@@ -4392,7 +4394,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(dt>0){
           const q=.5+.5*b.x/extent;
           const ux=cpLiquidSample(flow?.flux,q)*.38*Math.cos(Math.min(1,Math.max(0,(b.y-surface(b.x))/2))*Math.PI);
-          const targetRise=-Math.min(1.15,.12+b.rad*2.8+(entrance===null?0:.55*Math.sin(Math.PI*entrance)));
+          const targetRise=-Math.min(1.65,.12+b.rad*2.8+(entrance===null?0:1.05*Math.sin(Math.PI*entrance)));
           const drag=1-Math.exp(-dt*5);
           b.vx+=(ux-b.vx)*drag;b.vy+=(targetRise-b.vy)*drag;
           b.vz+=(-b.z*.18-b.vz)*drag;
