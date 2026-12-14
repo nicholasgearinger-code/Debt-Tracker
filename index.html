@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.2 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.3 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -5286,6 +5286,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float landing=.32+.12*sin(k*2.3+.35*timePhase);
             vec2 q=(p-axis*(ro+h*landing))/h;
             float x=dot(q,axis),y=dot(q,tangent);
+            if(abs(x)>3.2||abs(y)>3.2)continue;
             float wet=smoothstep(-h*.12,h*.15,sin(a)*radius-receiverLevel);
             vec3 field=cpJewelField(a,.55,timePhase);
             float power=wet*(.20+.80*smoothstep(-.5,.8,sin(a)))*(.48+.52*field.y);
@@ -5360,7 +5361,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const now=chart._cpOpticalFrameTime??performance.now();
       const filling=(chart._cpEntranceFill??1)<1;
       const index=chart.getDatasetMeta(0).data.indexOf(arc);
-      const ttl=(filling?150:280)+Math.max(0,index%4)*23;
+      const slow=(chart._cpFrameInterval??33)>45;
+      const ttl=(filling?(slow?400:220):(slow?1100:550))+Math.max(0,index%4)*47;
       return !!(history&&history.owner===c&&history.signature===signature&&history.n===n&&now-history.time<ttl&&arc._cpPhotonAtlas?.ready);
     }
     function cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,start,span,time,motion,level,profile){
@@ -5534,7 +5536,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         // crossfade already used by the canvas receiver.
         const uploadNow=chart._cpOpticalFrameTime??performance.now();
         const live=!!gpu.caustics&&frameSource===chart.canvas;
-        const uploadInterval=(chart._cpEntranceFill??1)<1?65:95;
+        const uploadInterval=(chart._cpFrameInterval??33)>45?220:((chart._cpEntranceFill??1)<1?95:130);
         if(live&&receiver.ready&&receiver.sourceWidth===frameSource.width&&receiver.sourceHeight===frameSource.height&&uploadNow-(receiver.uploadTime??-Infinity)<uploadInterval&&!chart._cpFocusFrame&&!chart._cpWaterGlintFrame){
           gpu.receiverTexture=receiver.texture;gpu.receiverChart=chart;gpu.receiverReady=true;return;
         }
@@ -8453,14 +8455,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           let cache=chart._cpReceiverCache;
           if(!cache||cache.owner!==gpu){cache=chart._cpReceiverCache={owner:gpu,canvas:document.createElement('canvas'),valid:false};}
           const liveReceiver=!!gpu.caustics;
-          const interval=liveReceiver?((chart._cpFrameInterval??33)>45?65:33):[(chart._cpFrameInterval??33)<35?330:850,200,0,0][quality];
+          const slowReceiver=(chart._cpFrameInterval??33)>45;
+          const interval=liveReceiver?(quality===0?(slowReceiver?180:65):((chart._cpFrameInterval??33)>45?120:33)):[(chart._cpFrameInterval??33)<35?330:850,200,0,0][quality];
           const age=chart._cpOpticalFrameTime-cache.time;
           // A scheduled receiver refresh is expensive. On mobile, prefer a
           // camera-reuse frame and defer briefly if recent frames are over budget.
           const stable=cache.valid&&cache.key===key;
           const busy=quality===0&&chart._cpCameraInterleave&&
             ((chart._cpDrawMs??0)>24||(chart._cpFrameInterval??0)>35);
-          const incremental=!liveReceiver&&quality===0&&stable&&!cpWaterMotion.matches&&!Number.isFinite(chart._cpEntranceElapsed);
+          const incremental=quality===0&&stable&&!cpWaterMotion.matches&&(!Number.isFinite(chart._cpEntranceElapsed)||liveReceiver);
           if(!incremental)cache.pending=null;
           if(incremental&&(cache.pending||age>=interval)){
             // Build the next receiver in a separate canvas, one chamber per draw.
@@ -8478,7 +8481,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             if(p?.complete){
               const old=cache.canvas;cache.canvas=cache.staging;cache.staging=old;
               cache.pending=null;cache.time=chart._cpOpticalFrameTime;cache.uploadPending=true;cpProfileRate(chart,'publish');
-              cache.transition={from:old,start:chart._cpOpticalFrameTime,duration:Math.min(300,interval*.7)};
+              cache.transition={from:old,start:chart._cpOpticalFrameTime,duration:liveReceiver?Math.min(180,Math.max(65,(chart._cpFrameInterval??33)*2)):Math.min(300,interval*.7)};
             }else if(p){
             // Avoid stacking the largest material refresh and photon work on one frame.
             const largest=arcs.reduce((best,a,i)=>a.endAngle-a.startAngle>arcs[best].endAngle-arcs[best].startAngle?i:best,0);
@@ -8489,7 +8492,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             const recentSpike=(chart._cpLastDrawCost??0)>30;
             const defer=recentSpike&&(p.deferrals||0)<2;
             p.deferrals=defer?(p.deferrals||0)+1:0;
-            const i=heavy||defer?-1:p.index++;
+            const i=liveReceiver?p.index++:(heavy||defer?-1:p.index++);
             if(i>=0&&i<arcs.length){
               cc.save();
               try{cc.setTransform(ctx.getTransform());cc.globalAlpha=cpPrismFocusAlpha(chart,i,selected);
@@ -8506,7 +8509,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           const entrance=Number.isFinite(chart._cpEntranceElapsed);
           const entranceInterval=liveReceiver?interval:((chart._cpLastDrawCost??0)>26?190:130);
           const entranceRefresh=entrance&&age>=entranceInterval;
-          const refresh=!stable||(!cpWaterMotion.matches&&(entrance?entranceRefresh:(!incremental&&age>=interval&&(liveReceiver||!busy||age>=interval+400))));
+          const refresh=!stable||(!incremental&&!cpWaterMotion.matches&&(entrance?entranceRefresh:(age>=interval&&(liveReceiver||!busy||age>=interval+400))));
           if(refresh){
             const crossfade=!liveReceiver&&entrance&&stable;
             const previous=crossfade?cache.canvas:null;
@@ -8547,7 +8550,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             else cpProfileStage('upload',()=>cpOceanCaptureReceiver(chart,gpu));
           }
           cpProfileStage('causticMotion',()=>cpCausticMotionPresent(chart,arcs,ctx,gpu));
-          chart.canvas.dataset.receiverInterval=String(interval);
+          chart.canvas.dataset.receiverInterval=String(interval);chart.canvas.dataset.receiverSchedule=incremental?'one-chamber-per-frame':'full-refresh';
         }
       },
       afterDatasetsDraw(chart){
