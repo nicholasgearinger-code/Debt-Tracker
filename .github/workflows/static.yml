@@ -2,11 +2,9 @@
 name: Deploy static content to Pages
 
 on:
-  # Retry publishing after the resolved GitHub incident.
+  # Publish each update to the main branch.
   push:
     branches: ["main"]
-    paths:
-      - ".github/workflows/static.yml"
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
