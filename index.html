@@ -3741,7 +3741,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.8.1 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.8.2 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -4110,6 +4110,12 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const g=arc._cpGravity;if(!g)return 0;
       return g.level+((g.bottom??arc.outerRadius+(arc.outerRadius-arc.innerRadius)*.3)-g.level)*(1-cpEntranceProgress(chart,arc));
     }
+    function cpEntranceReceiverWeight(chart){
+      const t=chart._cpEntranceElapsed;
+      if(!Number.isFinite(t))return 1;
+      const p=Math.max(0,Math.min(1,(t-1.65)/2.65));
+      return p*p*(3-2*p);
+    }
     function cpEntranceLight(chart){
       const f=chart._cpEntranceFill??1;return f*f*(3-2*f);
     }
@@ -4127,7 +4133,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       if(cpWaterMotion.matches||!chart.data.datasets[0].data.some(v=>v>0)){
         chart._cpEntranceFill=1;chart._cpWaterFill=1;chart.draw();return;
       }
-      chart._cpEntranceFill=0;chart._cpWaterFill=0;chart._cpEntranceElapsed=0;
+      chart._cpEntranceFill=0;chart._cpWaterFill=0;chart._cpEntranceElapsed=0;if(chart._cpReceiverCache)chart._cpReceiverCache.valid=false;
       const start=performance.now();let last=-Infinity;
       function tick(now){
         if(!chart.canvas?.isConnected||!document.getElementById('tab-overview')?.classList.contains('active')){
@@ -4137,7 +4143,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const p=Math.min(1,elapsed/2.8),done=elapsed>=4.4;
         if(now-last>=32||done){
           last=now;chart._cpEntranceElapsed=done?null:elapsed;chart._cpEntranceFill=p*p*(3-2*p);chart._cpWaterFill=done?1:Math.min(.9999,chart._cpEntranceFill);
-          if(done){if(chart._cpReceiverCache)chart._cpReceiverCache.valid=false;for(const t of chart._cpOceanBatch?.tiles.values()||[])t.frame=-1;for(const a of chart.getDatasetMeta(0).data)if(a._cpCameraTile)a._cpCameraTile.frame=-1;}
+          if(done){if(chart._cpReceiverCache)chart._cpReceiverCache.time=-Infinity;for(const t of chart._cpOceanBatch?.tiles.values()||[])t.frame=-1;for(const a of chart.getDatasetMeta(0).data)if(a._cpCameraTile)a._cpCameraTile.frame=-1;}
           try{chart.draw();}catch(e){chart._cpEntranceFill=1;chart._cpWaterFill=1;chart._cpEntranceElapsed=null;chart._cpEntranceFrame=null;console.warn('Overview fill fallback',e);cpWaterDynamicWake(chart);return;}
         }
         chart._cpEntranceFrame=!done?requestAnimationFrame(tick):null;
@@ -5693,7 +5699,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // Project the exiting ray onto the same receiver plane as caustics.
           // Pixel coordinates use a downward-positive chart coordinate system.
           vec3 cpReceiverSample(vec2 local,vec3 direction,float halfW,vec3 fallback){
-            if(uSceneReady<.5||direction.z>-.08)return fallback;
+            if(uSceneReady<.001||direction.z>-.08)return fallback;
             vec2 dimensions=uReceiverBounds.zw-uReceiverBounds.xy;
             vec2 hit=local+direction.xy*(halfW*1.95/max(-direction.z,.16))-uReceiverMotion;
             vec2 uv=(hit-uReceiverBounds.xy)/max(dimensions,vec2(1.));
@@ -5703,13 +5709,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Use a pale blue receiver approximation beneath captured pixels.
             vec3 card=mix(vec3(.95,.975,1.),vec3(.79,.87,.96),clamp(uv.y,0.,1.));
             vec3 receiver=mix(card,scene.rgb,scene.a);
-            return mix(fallback,receiver,valid);
+            return mix(fallback,receiver,valid*uSceneReady);
           }
           // 20.4e: integrate a small hemisphere of receiver radiance.
           // The captured receiver contains the current frame's photon deposits.
           // Extract positive illumination above its pale card baseline.
           vec3 cpIndirectReceiver(vec2 local,vec3 normal,float halfW){
-            if(uSceneReady<.5)return vec3(0.);
+            if(uSceneReady<.001)return vec3(0.);
             vec2 dims=max(uReceiverBounds.zw-uReceiverBounds.xy,vec2(1.));
             vec3 bounced=vec3(0.);float weights=0.;
             float directions=uOpticalQuality<.5?4.:8.;
@@ -5728,7 +5734,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 energy=max(sampleLight.rgb-baseline*.52,vec3(0.))*sampleLight.a;
               bounced+=energy*w*valid;weights+=w;
             }
-            return bounced/max(weights,.001);
+            return bounced/max(weights,.001)*uSceneReady;
           }
           uniform vec4 uWaves[4];
           uniform vec2 uFluid;
@@ -6098,7 +6104,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // 21.4: receiver-plane diffuse bounce with cosine-weighted
           // hemisphere sampling and neighboring dielectric visibility.
           vec3 cpDiffuseCard(vec3 origin,vec3 dir,float halfW,vec2 seed,vec3 fallback){
-            if(dir.z>=-.001||uSceneReady<.5)return fallback;
+            if(dir.z>=-.001||uSceneReady<.001)return fallback;
             float t=(-1.5-origin.z)/dir.z;
             if(t<=0.||t>12.)return fallback;
             vec3 point=origin+dir*t;
@@ -6123,19 +6129,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Lambertian BRDF and cosine sampling cancel the PDF.
             // The receiver capture is display-referred, so this remains
             // a calibrated approximation rather than absolute radiometry.
-            return direct*.72+albedo*indirect*.28;
+            return mix(fallback,direct*.72+albedo*indirect*.28,uSceneReady);
           }
           // 21.3: photon merging at camera-path volume vertices.
           // Forward deposits are a projected irradiance cache, not full 3D vertices.
           vec3 cpMergePhoton(vec2 world){
-            if(uPhotonReady<.5)return vec3(0.);
+            if(uPhotonReady<.001)return vec3(0.);
             vec2 uv=vec2(.5+world.x/(2.*uPhotonExtent),.5-world.y/(2.*uPhotonExtent));
             if(min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y))<0.)return vec3(0.);
             vec2 e=vec2(uPhotonTexel*1.8,0.);
             vec3 c=texture2D(uPhotonAtlas,uv).rgb*.40;
             c+=(texture2D(uPhotonAtlas,uv+e).rgb+texture2D(uPhotonAtlas,uv-e).rgb+
                 texture2D(uPhotonAtlas,uv+e.yx).rgb+texture2D(uPhotonAtlas,uv-e.yx).rgb)*.15;
-            return c;
+            return c*uPhotonReady;
           }
           vec3 cpTraceLiquid(vec3 p,vec3 d,vec3 anchor,float offset,float clock,vec2 flow,
               vec2 innerAxes,vec2 outerAxes,vec2 radial,vec3 extinction,vec2 receiver,float halfW,
@@ -6773,7 +6779,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               vec3 opticalDetail=clamp(newWater-water,-water*.35,vec3(2.));
               water+=opticalDetail*.28*confidence;
             }
-            if(uPhotonReady>.5){
+            if(uPhotonReady>.001){
               vec2 uv=vec2(.5+p.x/(2.*uPhotonExtent),.5-p.y/(2.*uPhotonExtent));
               // 19.6: reconstruct the sparse photon field with a normalized
               // finite support kernel, then integrate along the refracted view.
@@ -6791,7 +6797,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 integrated+=photons*gate*exp(-extinction*thickness*f)/3.;
               }
               // Avoid adding the same forward cache twice when camera paths merge it.
-              water+=integrated*(uOpticalQuality>=2.&&uGPUWaterReady>.5&&validPath?.18:.75)*wet;
+              water+=integrated*(uOpticalQuality>=2.&&uGPUWaterReady>.5&&validPath?.18:.75)*wet*uPhotonReady;
             }
             // Evaluate the reflected water-side path at the actual crest.
             if(uGPUWaterReady>.5&&surfaceBand>.002){
@@ -7909,7 +7915,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       }catch(e){chart._cpRayGPUFailed=true;return null;}
     }
     function cpCausticMotionPresent(chart,arcs,ctx,gpu){
-      if((chart._cpOpticalQuality??1)!==0||cpWaterMotion.matches||chart._cpFocusFrame||chart._cpWaterGlintFrame)return;
+      if(((chart._cpOpticalQuality??1)!==0&&!Number.isFinite(chart._cpEntranceElapsed))||cpWaterMotion.matches||chart._cpFocusFrame||chart._cpWaterGlintFrame)return;
       const now=chart._cpOpticalFrameTime??performance.now();
       let count=0,liveCount=0,generated=0;
       const points=[],batched=[];
@@ -8096,7 +8102,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         gl.uniform1f(loc.uHDR,useHDR?1:0);gpu._cpHDRActive=useHDR;
         gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,gpu.receiverTexture||null);
         gl.uniform1i(loc.uSceneReceiver,3);
-        gl.uniform1f(loc.uSceneReady,!projection&&(chart._cpEntranceFill??1)>=1&&gpu.receiverReady&&gpu.receiverChart===chart?1:0);
+        gl.uniform1f(loc.uSceneReady,!projection&&gpu.receiverReady&&gpu.receiverChart===chart?cpEntranceReceiverWeight(chart):0);
         gl.activeTexture(gl.TEXTURE0);
         gl.uniform4f(loc.uReceiverBounds,-x*pixelScale,-y*pixelScale,(chart.width-x)*pixelScale,(chart.height-y)*pixelScale);
         const predictedMotion=!projection&&motion?cpReceiverMotion(arc,now):[0,0];
@@ -8139,7 +8145,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         const liquidField=cpEntranceMotion(chart,arc,snapshot.field),waterTexture=snapshot.texture;
         gpu.currentWater=waterTexture;
-        const atlas=arc._cpPhotonAtlas;gl.useProgram(program);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,atlas?.tex||gpu.receiverTexture||null);gl.uniform1i(loc.uPhotonAtlas,5);gl.uniform1f(loc.uPhotonReady,!projection&&(chart._cpEntranceFill??1)>=1&&atlas?.ready&&(atlas.frame===chart._cpOpticalFrameId||(quality<2&&chart._cpReceiverCache?.valid))&&gpu.caustics===atlas.owner?1:0);gl.uniform1f(loc.uPhotonExtent,(atlas?.extent||extent)*pixelScale);gl.uniform1f(loc.uPhotonTexel,1/Math.max(1,atlas?.n||1));gl.activeTexture(gl.TEXTURE0);
+        const atlas=arc._cpPhotonAtlas;gl.useProgram(program);gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,atlas?.tex||gpu.receiverTexture||null);gl.uniform1i(loc.uPhotonAtlas,5);gl.uniform1f(loc.uPhotonReady,!projection&&atlas?.ready&&(atlas.frame===chart._cpOpticalFrameId||(quality<2&&chart._cpReceiverCache?.valid))&&gpu.caustics===atlas.owner?cpEntranceReceiverWeight(chart):0);gl.uniform1f(loc.uPhotonExtent,(atlas?.extent||extent)*pixelScale);gl.uniform1f(loc.uPhotonTexel,1/Math.max(1,atlas?.n||1));gl.activeTexture(gl.TEXTURE0);
         chart.canvas.dataset.liquidEngine=waterTexture?'gpu-ray-transport':(motion?'legacy-fallback':'reduced-motion');
         gl.bindFramebuffer(gl.FRAMEBUFFER,batch?tile.fb:useHDR?gpu.hdr.targets.scene.fb:null);gl.viewport(0,0,tw,th);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,waterTexture||gpu.receiverTexture||null);gl.uniform1i(loc.uGPUWater,4);gl.uniform1f(loc.uGPUWaterReady,waterTexture?1:0);gl.activeTexture(gl.TEXTURE0);
@@ -8148,7 +8154,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           const profile=sim.opticalProfile||(sim.opticalProfile=new Float32Array(CP_LIQUID_N*4));
           for(let i=0;i<CP_LIQUID_N;i++){
             const x=ro*(2*i/(CP_LIQUID_N-1)-1);
-            let theta=((Math.atan2(gravity.level,x)-startAngle-gap)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
+            let theta=((Math.atan2(cpEntranceLevel(chart,arc),x)-startAngle-gap)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
             if(!full&&theta>arcSpan)theta=theta-arcSpan<2*Math.PI-theta?arcSpan:0;
             const phase=theta/Math.max(arcSpan,.001)*(full?2*Math.PI:Math.PI);
             let modal=motion?(.065*Math.cos(phase*2)*Math.sin(simTime*1.7)+.035*Math.cos(phase*4)*Math.cos(simTime*2.3)):0;
@@ -8163,7 +8169,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             profile.set([liquidField[i],sim.flux[i],sim.transport[i],Math.max(-.36,Math.min(.36,modal))*waveScale*.55],i*4);
           }
-          if(cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,startAngle+gap,arcSpan,simTime,motion,gravity.level,profile)){cpProfileRate(chart,'photon');return true;}
+          if(cpOceanRayProject(gpu,chart,arc,ctx,extent,size,scale,rgb,startAngle+gap,arcSpan,simTime,motion,cpEntranceLevel(chart,arc),profile)){cpProfileRate(chart,'photon');return true;}
           gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,size,size);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
         }
         const entrance=chart._cpEntranceFill??1;
@@ -8294,7 +8300,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         ctx.save();ctx.beginPath();ctx.arc(x,y,(outerRadius+innerRadius)/2,0,Math.PI*2);
         ctx.lineWidth=Math.max(1,outerRadius-innerRadius);ctx.strokeStyle='rgba(150,175,200,.08)';ctx.stroke();ctx.restore();
         // Trace the rising surface live without displaying a stale full-chamber receiver.
-        if(Number.isFinite(chart._cpEntranceElapsed)||(chart._cpEntranceFill??1)<1){
+        if(Number.isFinite(chart._cpEntranceElapsed)&&cpEntranceReceiverWeight(chart)<.001){
           const entranceGPU=cpOcean3DCreate();
           if(entranceGPU&&cpEntranceLight(chart)>.001)cpProfileStage('caustic',()=>cpCausticMotionPresent(chart,arcs,ctx,entranceGPU));
           return;
@@ -8357,13 +8363,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             }
             }
           }
-          const refresh=!stable||(!incremental&&age>=interval&&(!busy||age>=interval+400));
+          const entranceRefresh=Number.isFinite(chart._cpEntranceElapsed)&&age>=Math.max(160,interval);
+          const refresh=!stable||entranceRefresh||(!incremental&&age>=interval&&(!busy||age>=interval+400));
           if(refresh){
             cache.valid=false;cache.pending=null;cache.uploadPending=false;cache.transition=null;chart._cpReceiverBlend=1;
             ctx.save();
             try{
               arcs.forEach((segment,i)=>{
-                ctx.globalAlpha=cpPrismFocusAlpha(chart,i,selected);
+                ctx.globalAlpha=cpPrismFocusAlpha(chart,i,selected)*cpEntranceReceiverWeight(chart);
                 cpProfileStage('receiver',()=>cpOcean3DArc(chart,segment,i,ctx,true));
               });
             }finally{ctx.restore();}
