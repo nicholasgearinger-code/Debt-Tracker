@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.19.6 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.19.7 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -7924,6 +7924,30 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     // Phase 19.6: isolate receiver work from the largest scheduled camera update.
     // Do not change the material cadence, optical quality, or photon budget.
     const cpBalancedWork=new URLSearchParams(location.search).get('cpWorkBalance')!=='0';
+    const cpAreaWork=new URLSearchParams(location.search).get('cpAreaWork')!=='0';
+    function cpAreaSchedule(chart,arcs,phases){
+      if(!cpAreaWork||!cpBalancedWork||chart.canvas.id!=='debtChart'||Number.isFinite(chart._cpEntranceElapsed))return null;
+      // Estimate cropped tile pixel cost from sector bounds, including padding.
+      const key=phases+'|'+arcs.map(a=>[a.startAngle,a.endAngle,a.outerRadius,a.innerRadius].join(':')).join('|');
+      if(chart._cpAreaPlan?.key===key)return chart._cpAreaPlan;
+      const weights=arcs.map((a,i)=>{
+        const angles=[a.startAngle,a.endAngle];
+        for(let k=Math.ceil(a.startAngle/(Math.PI/2));k<=Math.floor(a.endAngle/(Math.PI/2));k++)angles.push(k*Math.PI/2);
+        let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+        for(const angle of angles)for(const radius of [a.innerRadius,a.outerRadius]){
+          const x=Math.cos(angle)*radius,y=Math.sin(angle)*radius;
+          x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+        }
+        const pad=(a.outerRadius-a.innerRadius)*.24+8;
+        return {i,w:Math.max(1,(x1-x0+pad)*(y1-y0+pad))};
+      }).sort((a,b)=>b.w-a.w||a.i-b.i);
+      const loads=Array(phases).fill(0),slots=[];
+      for(const {i,w} of weights){
+        const slot=loads.indexOf(Math.min(...loads));
+        slots[i]=slot;loads[slot]+=w;
+      }
+      return chart._cpAreaPlan={key,loads,slots};
+    }
     function cpOceanBatchDraw(chart,arcs,ctx){
       const gpu=cpOcean3DCreate(),selected=chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex;
       if(!gpu||chart._cpBatchDisabled||(chart._cpOpticalQuality??1)!==0||selected!==null||chart._cpFocusFrame||chart._cpWaterGlintFrame||cpWaterMotion.matches||arcs.some((a,i)=>cpPrismFocusAlpha(chart,i,selected)<.999))return false;
@@ -8402,7 +8426,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         // Active impulses still invalidate cached shading immediately.
         const phases=quality===0?((chart._cpFrameInterval??33)>24?4:((chart._cpDrawMs??20)<8&&(chart._cpMaterialScale??1)<=.60?2:3)):2;
         if(interleave&&tile?.owner===gpu&&tile.key===tileKey&&tile.impulse===latestImpulse&&
-          frameId-tile.frame>0&&frameId-tile.frame<phases&&((frameId+index)%phases!==0)){
+          frameId-tile.frame>0&&frameId-tile.frame<phases&&
+          (cpAreaSchedule(chart,chart.getDatasetMeta(0).data,phases)?.slots[index]??((phases-index%phases)%phases))!==frameId%phases){
           if(batch)batch.items.push({tile,dx,dy,dw,dh,arc});else cpProfileStage('copy',()=>ctx.drawImage(tile.canvas,dx,dy,dw,dh));
           chart.canvas.dataset.cameraInterleave=phases+'-phase';
           return true;
@@ -8727,7 +8752,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Avoid stacking the largest material refresh and photon work on one frame.
             const largest=arcs.reduce((best,a,i)=>a.endAngle-a.startAngle>arcs[best].endAngle-arcs[best].startAngle?i:best,0);
             const phases=(chart._cpFrameInterval??33)>24?4:((chart._cpDrawMs??20)<8&&(chart._cpMaterialScale??1)<=.60?2:3);
-            const heavy=(chart._cpOpticalFrameId+largest)%phases===0;
+            const plan=cpAreaSchedule(chart,arcs,phases);
+            const load=plan?.loads[chart._cpOpticalFrameId%phases];
+            const heavy=plan?load>plan.loads.reduce((sum,w)=>sum+w,0)/phases*1.05:(chart._cpOpticalFrameId+largest)%phases===0;
             // Avoid submitting a fresh photon pass immediately after a slow
             // frame; periodically allow progress to prevent starvation.
             const recentSpike=(chart._cpLastDrawCost??0)>17;
