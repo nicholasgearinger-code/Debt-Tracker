@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive optical coverage target: 100% of draws\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.23 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nRAF interval (EMA): '+(chart._cpRafPeriod??0).toFixed(1)+' ms\nLate draw intervals (EMA): '+((chart._cpMissEMA??0)*100).toFixed(1)+'%\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.24 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nRAF interval (EMA): '+(chart._cpRafPeriod??0).toFixed(1)+' ms\nLate draw intervals (EMA): '+((chart._cpMissEMA??0)*100).toFixed(1)+'%\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -7429,6 +7429,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const fastLive=new URLSearchParams(location.search).get('cpFastLive')!=='0';
       const warped=`
         ${fastLive?'#define CP_FAST_LIVE 1':''}
+        ${new URLSearchParams(location.search).get('cpLightReuse')!=='0'?'#define CP_LIGHT_REUSE 1':''}
         ${new URLSearchParams(location.search).get('cpOpticalCull')!=='0'?'#define CP_OPTICAL_CULL 1':''}
         precision mediump float;
         varying vec2 uv;
@@ -7482,6 +7483,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float rs=(c-1.333*ct)/max(.001,c+1.333*ct);
           float rp=(1.333*c-ct)/max(.001,1.333*c+ct);
           return .5*(rs*rs+rp*rp);
+        }
+        float liquidSpecularFixed(vec3 n,vec3 l,vec3 h,float a2,float k,float F){
+          float nv=max(.001,n.z),nl=max(0.,dot(n,l)),nh=max(0.,dot(n,h));
+          float den=nh*nh*(a2-1.)+1.;
+          float D=a2/max(.0001,3.141593*den*den);
+          float G=nv/(nv*(1.-k)+k)*nl/max(.001,nl*(1.-k)+k);
+          return min(1.,D*G*F/max(.004,4.*nv));
         }
         float liquidSpecular(vec3 n,vec3 l,float rough){
           vec3 v=vec3(0.,0.,1.);
@@ -7689,7 +7697,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           float key=smoothstep(.90,.995,dot(r,k));
           float fill=smoothstep(.93,.998,dot(r,f));
           float F=liquidFresnel(max(0.,dot(n,v)));
+          #ifdef CP_LIGHT_REUSE
+          // Fixed emitters and view: half vectors, roughness factors and Fresnel
+          // at V dot H are constant across every pixel and every frame.
+          float spec=liquidSpecularFixed(n,vec3(-0.2996257017,0.0998752339,0.9488147219),vec3(-0.1517675035,0.0505891678,0.9871207429),0.0033177600,0.1922000000,0.0203806822)+
+                     liquidSpecularFixed(n,vec3(0.2407111484,-0.2306815172,0.9427853312),vec3(0.1221149396,-0.1170268172,0.9855925454),0.0104857600,0.2178000000,0.0203825970);
+          #else
           float spec=liquidSpecular(n,k,.24)+liquidSpecular(n,f,.32);
+          #endif
           vec3 radiance=vec3(1.,.96,.88)*key*.48+vec3(.70,.90,1.)*fill*.35;
           return coverage*(radiance*(.45+F*2.)+vec3(.95,.98,1.)*min(.35,spec*.4));
         }
