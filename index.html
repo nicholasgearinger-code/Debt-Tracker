@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.13 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.14 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -7039,7 +7039,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float outerBand=exp(-pow((sdf+glassWidth*.21)/max(.85,halfW*.032),2.));
             float innerBand=exp(-pow((sdf+glassWidth*.88)/max(.95,halfW*.036),2.));
             float layerWet=wet*cavity;
-            vec3 layerTint=mix(fieldTint,vec3(.92,.98,1.),.42);
+            vec3 layerTint=mix(fieldTint,vec3(.92,.98,1.),.28);
             col+=vec3(.91,.97,1.)*outerBand*outerL*(.14+.60*bevelF);
             col+=mix(vec3(.82,.94,1.),layerTint,layerWet*.78)*innerBand*(.12+innerL*.35+coatEnergy*.48)*(.45+.55*insetF);
             // Narrow dark separation gives the two reflective interfaces depth.
@@ -7089,6 +7089,19 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             float rollCore=exp(-pow((u-rollCenter)*13.5,2.));
             col+=rollRadiance*jewelTint*rollMask*(.08+.30*jewelLower)*(.35+.65*rollF);
             col+=mix(jewelTint,vec3(1.),.58)*rollCore*rollMask*(.06+.18*jewelLower)*smoothstep(.18,1.35,rollLight);
+            // Phase 26.12.4.3a.14: water-side grazing return with a bounded
+            // glass-air escape cone; local cross-section optical approximation.
+            vec3 innerRay=refract(-view,rollN,1./1.333);
+            vec3 sideNormal=normalize(vec3(radial*clamp(opticalU,-1.,1.),sqrt(max(.001,1.-opticalU*opticalU))));
+            float innerCos=clamp(abs(dot(innerRay,sideNormal)),0.,1.);
+            float glassSin2=(1.-innerCos*innerCos)*pow(1.333/1.46,2.);
+            float glassCos=sqrt(max(0.,1.-glassSin2));
+            float returnF=cpDielectric(glassCos,1.46);
+            float returnBand=exp(-pow((abs(opticalU)-.79)/max(.095,.85/max(halfW,1.)),2.));
+            float returnMask=wet*cavity*returnBand*smoothstep(.06,.55,thickness);
+            vec3 returnRay=reflect(innerRay,sideNormal);
+            vec3 internalColor=mix(jewelTint,vec3(1.),.22);
+            col+=internalColor*cpVisibleReflection(returnRay)*returnF*returnMask*.24;
             float peakEnergy=max(0.,glintEnergy+crestEnergy*(1.-uLiveSpecularSplit*.75)+glowCore*.65);
             float lensFocus=linkedGlint*wet*exp(-pow((abs(opticalU)-.77)*8.,2.));
             col+=mix(jewelHue,vec3(1.),.72)*lensFocus*(.22+.90*jewelLower)*(.40+.60*clamp(curvatureFocus*.5,0.,1.));
@@ -7157,7 +7170,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               }
               float submerged=smoothstep(.01,.07,thickness)*cavity;
               // A small analytic coverage fade antialiases the grazing silhouette.
-              float mask=smoothstep(0.,.12,ci)*submerged;
+              float mask=smoothstep(0.,.08,ci)*submerged;
               bubble=F*mask;
               bubbleHighlight=cpOceanStudioLight(rr)*F*mask;
               // Preserve the transparent liquid behind the sphere and limit dark
@@ -7166,7 +7179,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               float studioReflection=cpOceanStudioLight(rr);
               bubbleRadiance+=environment(rr)*F*min(1.,studioReflection)*.16;
               float bubbleRim=pow(1.-ci,2.2);
-              bubbleRadiance+=vec3(.72,.94,1.)*bubbleRim*.48+cpVisibleReflection(rr)*F*.62;
+              // Water-air total internal reflection already evaluated in F.
+              bubbleRadiance+=mix(jewelTint,vec3(.85,.97,1.),.65)*bubbleRim*.58+cpVisibleReflection(rr)*F*.72;
               col=mix(col,bubbleRadiance,mask);
             }
             float alpha=mix(.018,.95,wet*(.66+.34*smoothstep(0.,1.1,thickness)))+rearMeniscus*.12+surfaceBand*.08+rim*.24+fresnel*.24+meniscus*.30+spec*.26+bubble*.17+shellEdge*.42+shellInner*.18+studioResponse*.35;
