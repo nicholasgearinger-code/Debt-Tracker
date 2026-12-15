@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.21 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.22 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -7663,9 +7663,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         void main(){
           vec4 a=texture2D(history,uv),b=texture2D(tile,uv);
+          // Phase 26.12.4.3a.22: reconstruct in motion space with a smooth temporal weight.
           float t=blend;
+          vec4 field=vec4(0.);
+          if(motionEnabled>.5||opticalClock.w>.5)field=texture2D(motionField,uv);
           if(motionEnabled>.5&&blend>.001&&blend<.999){
-            vec4 field=texture2D(motionField,uv);
             vec2 d=clamp((field.rg*255.-128.)/127.,-1.,1.)*maxUV;
             float trust=smoothstep(confidence,min(1.,confidence+.15),field.b);
             if(trust>.001){
@@ -7683,13 +7685,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
                 float edge=1.-smoothstep(.035,.18,max(abs(wa.a-a.a),abs(wb.a-b.a)));
                 float matchWeight=1.-smoothstep(.025,.16,max(0.,warpedError-raw));
                 float specular=1.-.55*smoothstep(.68,.98,max(dot(a.rgb,luma),dot(b.rgb,luma)));
-                float accept=edge*matchWeight*mix(specular,1.,field.a*.65);
+                float accept=edge*matchWeight*mix(specular,1.,field.a*.65)*trust;
                 a.rgb=mix(a.rgb,wa.rgb,accept);
                 b.rgb=mix(b.rgb,wb.rgb,accept);
                 // Favor the nearest observation in high-disagreement regions
                 // without a hard midpoint switch.
                 float mismatch=smoothstep(.12,.40,warpedError)*trust*field.a*edge;
-                t=mix(blend,smoothstep(.22,.78,blend),mismatch*.55);
+                t=mix(blend,smoothstep(.18,.82,blend),mismatch*.70);
               }
             }
           }
@@ -7702,7 +7704,6 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           // Subtract the interpolated sample-time response to avoid double lighting.
           if(opticalClock.w>.5){
             vec2 p=(uv-opticalGeom.xy)*opticalGeom.zw;
-            vec4 field=texture2D(motionField,uv);
             // Lighting is independent of the history warp confidence.
             float silhouette=smoothstep(.55,.93,alpha);
             float radial=abs(length(p)-(liveGeometryInfo.x-liveGeometryInfo.y));
@@ -7931,7 +7932,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           const right=Math.round((item.dx+item.dw)*w/chart.width),bottom=Math.round((item.dy+item.dh)*h/chart.height);
           gl.viewport(x,h-bottom,Math.max(1,right-x),Math.max(1,bottom-y));
           const t=item.tile;
-          const f=t.historyValid?Math.max(0,Math.min(1,(chart._cpOpticalFrameTime-t.sampleTime)/Math.max(1,t.sampleDuration))):1;
+          const phase=t.historyValid?Math.max(0,Math.min(1,(chart._cpOpticalFrameTime-t.sampleTime)/Math.max(1,t.sampleDuration))):1;
+          // Mild easing reduces sample-boundary discontinuities without a long hold.
+          const f=phase*.8+phase*phase*(3-2*phase)*.2;
           gl.uniform1f(program.blend,f);
           if(program.warp){
             const valid=t.historyValid&&t.motionValid&&!!t.motionTex;
@@ -8377,7 +8380,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             const previous=tile.tex,previousFb=tile.fb;
             tile.tex=tile.historyTex;tile.fb=tile.historyFb;
             tile.historyTex=previous;tile.historyFb=previousFb;
-            tile.sampleDuration=Math.max(33,Math.min(150,(chart._cpOpticalFrameTime??performance.now())-(tile.sampleTime??0)));
+            // Predict the next sample interval from recent measured chamber cadence.
+            const observed=Math.max(16.67,Math.min(150,(chart._cpOpticalFrameTime??performance.now())-(tile.sampleTime??0)));
+            tile.sampleDuration=Math.max(16.67,Math.min(150,(tile.sampleDuration??observed)*.35+observed*.65));
           }
           tile.historyValid=valid;
         }
