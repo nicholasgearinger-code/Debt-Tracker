@@ -3753,9 +3753,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const frameHz=seconds>.1?(recent.length/seconds).toFixed(1):'—';
       const coverage=key=>recent.length?Math.round(100*recent.reduce((sum,p)=>sum+Math.min(1,(p.rates[key]||0)/Math.max(1,p.chambers)),0)/recent.length)+'%':'—';
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
-      const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
+      const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive optical coverage target: 100% of draws\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.19.9 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.20 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -7359,12 +7359,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }
         // Rows 1 and 2 retain the actual geometry at the two material samples.
         // The live row is updated every presentation frame.
-        if(!tile.geometrySample||tile.geometrySampleFrame!==tile.frame){
+        const sampleChanged=!tile.geometrySample||tile.geometrySampleFrame!==tile.frame;
+        if(sampleChanged){
           tile.geometryPrevious=tile.geometrySample||data.slice(0,n*4);
           tile.geometrySample=data.slice(0,n*4);
           tile.geometrySampleFrame=tile.frame;
         }
-        data.set(tile.geometryPrevious,n*4);data.set(tile.geometrySample,n*8);
+        if(!cpLiveCadence||sampleChanged||!tile.geometryTex){data.set(tile.geometryPrevious,n*4);data.set(tile.geometrySample,n*8);}
         const fresh=!tile.geometryTex;
         if(fresh)tile.geometryTex=gl.createTexture();
         if(!tile.geometryTex)return false;
@@ -7377,6 +7378,10 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
           gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,3,0,gl.RGBA,gl.UNSIGNED_BYTE,data);
+        }else if(cpLiveCadence&&!sampleChanged){
+          // Only the live row changes between material samples; keep history resident.
+          const row=tile.geometryLiveRow||(tile.geometryLiveRow=data.subarray(0,n*4));
+          gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n,1,gl.RGBA,gl.UNSIGNED_BYTE,row);
         }else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n,3,gl.RGBA,gl.UNSIGNED_BYTE,data);
         tile.geometryReady=true;tile.geometryTime=now;return true;
       }catch(e){tile.geometryReady=false;return false;}
@@ -7937,6 +7942,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     // Phase 19.6: isolate receiver work from the largest scheduled camera update.
     // Do not change the material cadence, optical quality, or photon budget.
     const cpBalancedWork=new URLSearchParams(location.search).get('cpWorkBalance')!=='0';
+    const cpLiveCadence=new URLSearchParams(location.search).get('cpLiveCadence')!=='0';
     const cpAreaWork=new URLSearchParams(location.search).get('cpAreaWork')!=='0';
     function cpAreaSchedule(chart,arcs,phases){
       if(!cpAreaWork||!cpBalancedWork||chart.canvas.id!=='debtChart'||Number.isFinite(chart._cpEntranceElapsed))return null;
@@ -8775,7 +8781,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // The largest chamber's scheduled refresh is the most expensive.
             // Reserve the other phase for receiver projection when possible.
             // Bound deferrals to two frames so no chamber starves.
-            const avoid=recentSpike||(balance&&heavy);
+            const avoid=recentSpike||(balance&&heavy)||(cpLiveCadence&&balance&&((chart._cpLastDrawCost??0)>10||(chart._cpFrameInterval??16.67)>19));
             const defer=avoid&&(p.deferrals||0)<2;
             p.deferrals=defer?(p.deferrals||0)+1:0;
             if(balance&&defer)cpProfileRate(chart,'receiverDeferred');
