@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive optical coverage target: 100% of draws\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.20 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.21 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nRAF interval (EMA): '+(chart._cpRafPeriod??0).toFixed(1)+' ms\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -7423,7 +7423,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const compile=(type,src)=>{const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){const err=gl.getShaderInfoLog(sh);gl.deleteShader(sh);throw Error(err);}return sh;};
       const vs=compile(gl.VERTEX_SHADER,'attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,0.,1.);}');
       const plain='precision mediump float;varying vec2 uv;uniform sampler2D tile,history;uniform float blend,directAlpha;void main(){vec4 a=texture2D(history,uv),b=texture2D(tile,uv);float alpha=mix(a.a,b.a,blend);if(alpha<.001)discard;vec3 rgb=mix(a.rgb*a.a,b.rgb*b.a,blend)/alpha;gl_FragColor=vec4(rgb*mix(1.,alpha,directAlpha),alpha);}';
+      const fastLive=new URLSearchParams(location.search).get('cpFastLive')!=='0';
       const warped=`
+        ${fastLive?'#define CP_FAST_LIVE 1':''}
         precision mediump float;
         varying vec2 uv;
         uniform sampler2D tile,history,motionField;
@@ -7558,6 +7560,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           return vec2(light,mask);
         }
         vec2 liveSurfaceResponse(vec2 p,out vec3 n){return surfaceResponseAt(p,1./6.,n);}
+        // Unified lighting consumes only mask and normal, not legacy BRDF.
+        vec2 liveMaskNormal(vec2 p,vec4 g,out vec3 n){
+          vec3 decoded=(g.rgb*255.-128.)/127.;
+          float dy=-p.y-liveGeometryInfo.z-decoded.r*.66*liveGeometryInfo.y;
+          float band=max(1.,liveGeometryInfo.y*.30);
+          n=normalize(vec3(-decoded.g*.5,clamp(dy/band,-1.,1.)*.28,1.));
+          return vec2(0.,(1.-smoothstep(band*.3,band,abs(dy)))*smoothstep(.5,.95,g.a));
+        }
         // Phase 26.1: independent finite-emitter lighting from the live profile.
         // Phase 26.2: live two-interface transmission through a local
         // curved water/glass cross-section. No history warp or ray cache.
@@ -7625,13 +7635,16 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           vec3 third=second*retention;
           return clamp(first+second+third,vec3(0.),vec3(.13));
         }
-        vec3 dedicatedVolume(vec2 p,vec3 base,float coverage){
+        vec3 dedicatedVolume(vec2 p,vec3 base,float coverage,vec4 liveSample){
           float halfWidth=max(1.,liveGeometryInfo.y);
           float mid=liveGeometryInfo.x-halfWidth;
           float side=clamp((length(p)-mid)/halfWidth,-1.,1.);
           float chord=2.*sqrt(max(0.,1.-side*side));
           float q=clamp(.5+.5*p.x/max(liveGeometryInfo.x,1.),0.,1.);
-          vec4 g=texture2D(liveGeometry,vec2((q*23.+.5)/24.,1./6.));
+          vec4 g=liveSample;
+          #ifndef CP_FAST_LIVE
+          g=texture2D(liveGeometry,vec2((q*23.+.5)/24.,1./6.));
+          #endif
           float height=(g.r*255.-128.)/127.*.22*halfWidth;
           float slope=(g.g*255.-128.)/127.*.5;
           // CPU water coordinates have positive y downward.
@@ -7705,6 +7718,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           if(opticalClock.w>.5){
             vec2 p=(uv-opticalGeom.xy)*opticalGeom.zw;
             vec4 field=texture2D(motionField,uv);
+            vec4 liveSample=vec4(0.);
             // Lighting is independent of the history warp confidence.
             float silhouette=smoothstep(.55,.93,alpha);
             float radial=abs(length(p)-(liveGeometryInfo.x-liveGeometryInfo.y));
@@ -7724,7 +7738,13 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             // Live normals replace the procedural correction in the meniscus
             // region. Retain the old response wherever geometry is unavailable.
             if(liveGeometryInfo.w>.5){
+              float liveQ=clamp(.5+.5*p.x/max(liveGeometryInfo.x,1.),0.,1.);
+              liveSample=texture2D(liveGeometry,vec2((liveQ*23.+.5)/24.,1./6.));
+              #ifdef CP_FAST_LIVE
+              actual=unified?liveMaskNormal(p,liveSample,liveNormal):liveSurfaceResponse(p,liveNormal);
+              #else
               actual=liveSurfaceResponse(p,liveNormal);
+              #endif
               // Compare physical responses against matching material-time normals,
               // rather than the unrelated procedural highlight clock.
               
@@ -7777,7 +7797,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
               }
             }else rgb=clamp(rgb+vec3(.94,.97,1.)*delta*mask*.18,0.,1.);
             if(dedicatedLighting>.5&&liveGeometryInfo.w>.5&&liveSpecularSplit>.01&&interior>.005){
-              vec3 volume=dedicatedVolume(p,rgb,interior*liveSpecularSplit);
+              vec3 volume=dedicatedVolume(p,rgb,interior*liveSpecularSplit,liveSample);
               vec3 exchanged=neighborTransport(p,rgb,interior*liveSpecularSplit);
               liveScatter=volume*.55;
               liveBounce=exchanged;
@@ -8330,7 +8350,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
     }
     function cpCausticMotionPresent(chart,arcs,ctx,gpu){
       // The rebuilt receiver owns external light; do not overlay legacy ray splats.
-      if(gpu?.caustics)return;
+      if(gpu?.caustics){chart.canvas.dataset.causticMotion='rebuilt receiver (legacy overlay bypassed)';return;}
       if(((chart._cpOpticalQuality??1)!==0&&!Number.isFinite(chart._cpEntranceElapsed))||cpWaterMotion.matches||chart._cpFocusFrame||chart._cpWaterGlintFrame)return;
       const now=chart._cpOpticalFrameTime??performance.now();
       let count=0,liveCount=0,generated=0;
