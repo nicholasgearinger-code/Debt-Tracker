@@ -3755,7 +3755,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive optical coverage target: 100% of draws\nSpatial light: '+(chart.canvas.dataset.spatialLight||'per pixel')+'\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.25.1 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nRAF interval (EMA): '+(chart._cpRafPeriod??0).toFixed(1)+' ms\nLate draw intervals (EMA): '+((chart._cpMissEMA??0)*100).toFixed(1)+'%\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.25.2 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nRAF interval (EMA): '+(chart._cpRafPeriod??0).toFixed(1)+' ms\nLate draw intervals (EMA): '+((chart._cpMissEMA??0)*100).toFixed(1)+'%\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -4142,8 +4142,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       return g.level+((g.bottom??arc.outerRadius+(arc.outerRadius-arc.innerRadius)*.3)-g.level)*(1-cpEntranceProgress(chart,arc));
     }
     function cpEntranceReceiverWeight(chart){
-      // Receiver transport already uses the rising liquid geometry; do not fade it twice.
-      return 1;
+      // Empty glass must not receive liquid-generated radiance. Ramp with fill.
+      const f=Math.max(0,Math.min(1,chart._cpEntranceFill??1));
+      return f*f*(3-2*f);
     }
     function cpEntranceLight(chart){
       const f=chart._cpEntranceFill??1;const p=Math.min(1,Math.max(0,f)*3);return p*p*(3-2*p);
@@ -5476,6 +5477,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const signature=[n,extent,radius,h,start,span,...rgb].join(':');
       const now=chart._cpOpticalFrameTime??performance.now();
       const filling=(chart._cpEntranceFill??1)<1;
+      if(Math.abs((history?.fill??-1)-(chart._cpEntranceFill??1))>.045)return false;
       const index=chart.getDatasetMeta(0).data.indexOf(arc);
       const slow=(chart._cpFrameInterval??33)>45;
       const ttl=(filling?(slow?400:220):(slow?1100:550))+Math.max(0,index%4)*47;
@@ -5585,7 +5587,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             gl.disable(gl.BLEND);gl.disableVertexAttribArray(c.tracePos);
           }
         }
-        history.n=n;history.hdr=c.receiverHDR;history.signature=signature;history.time=now;
+        history.n=n;history.hdr=c.receiverHDR;history.signature=signature;history.time=now;history.fill=chart._cpEntranceFill??1;
         }
         chart.canvas.dataset.externalCaustics=reuse?'live-resolve-cached-photons':'live-resolve-new-photons';
         chart.canvas.dataset.causticRange=c.receiverHDR?'half-float':'rgba8';
@@ -8822,9 +8824,11 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         ctx.save();ctx.beginPath();ctx.arc(x,y,(outerRadius+innerRadius)/2,0,Math.PI*2);
         ctx.lineWidth=Math.max(1,outerRadius-innerRadius);ctx.strokeStyle='rgba(150,175,200,.08)';ctx.stroke();ctx.restore();
         // Trace the rising surface live without displaying a stale full-chamber receiver.
-        if(Number.isFinite(chart._cpEntranceElapsed)&&cpEntranceReceiverWeight(chart)<.001){
+        if(cpEntranceReceiverWeight(chart)<.001){
           const entranceGPU=cpOcean3DCreate();
-          if(entranceGPU&&cpEntranceLight(chart)>.001)cpProfileStage('caustic',()=>cpCausticMotionPresent(chart,arcs,ctx,entranceGPU));
+          if(entranceGPU&&entranceGPU.receiverChart===chart)entranceGPU.receiverReady=false;
+          if(chart._cpReceiverGPU){chart._cpReceiverGPU.ready=false;chart._cpReceiverGPU.previousReady=false;}
+          if(chart._cpReceiverCache){chart._cpReceiverCache.valid=false;chart._cpReceiverCache.pending=null;chart._cpReceiverCache.transition=null;}
           return;
         }
         // Draw receiver illumination before the glass, never over adjacent segments.
@@ -8884,7 +8888,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
             const i=(defer||(!liveReceiver&&heavy))?-1:p.index++;
             if(i>=0&&i<arcs.length){
               cc.save();
-              try{cc.setTransform(ctx.getTransform());cc.globalAlpha=cpPrismFocusAlpha(chart,i,selected);
+              try{cc.setTransform(ctx.getTransform());cc.globalAlpha=cpPrismFocusAlpha(chart,i,selected)*cpEntranceReceiverWeight(chart);
                 cpProfileStage('receiver',()=>cpOcean3DArc(chart,arcs[i],i,cc,true));
               }finally{cc.restore();}
             }
