@@ -3099,6 +3099,34 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 .cp-fps-meter{display:block;width:max-content;max-width:100%;margin:4px auto 8px;padding:4px 9px;border-radius:8px;background:rgba(100,116,139,.10);color:var(--text-sub,#64748b);font:600 10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:auto;touch-action:manipulation}
 .cp-profile-panel{margin:4px auto 10px;padding:8px 10px;max-width:100%;width:max-content;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.55 ui-monospace,monospace;color:var(--text-sub,#64748b);background:rgba(100,116,139,.08);border-radius:8px}.cp-profile-panel[hidden]{display:none}.cp-fps-meter{cursor:pointer;border:0;appearance:none;-webkit-appearance:none}
 .cp-fps-meter[data-speed="good"]{color:#15966c}.cp-fps-meter[data-speed="mid"]{color:#b77919}.cp-fps-meter[data-speed="low"]{color:#dc5353}
+/* Phase 32: clean, compact overview payment insight cards. */
+#tab-overview #cp-overview-debt-list{gap:12px}
+#tab-overview #cp-overview-debt-list .cp-mini-debt:nth-child(n){background:#fff!important;border:1px solid #d6e2ed!important;box-shadow:0 3px 14px #23476b09!important;border-radius:20px!important;padding:16px!important;gap:10px!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+#tab-overview #cp-overview-debt-list .cp-mini-debt:before,#tab-overview #cp-overview-debt-list .cp-mini-debt:after{display:none!important}
+#tab-overview #cp-overview-debt-list .cp-mini-debt-top{gap:8px;align-items:center}
+#tab-overview #cp-overview-debt-list .cp-mini-debt-top strong{font-size:1rem!important;line-height:1.3;letter-spacing:-.025em;min-width:0;overflow-wrap:anywhere}
+#tab-overview #cp-overview-debt-list .cp-mini-debt-top span{font-size:.71rem!important;padding:5px 9px!important;background:#eef4fa!important;color:#315a85!important;flex-shrink:0;border:0!important}
+.cp-mini-overview{display:grid;gap:11px}
+.cp-mini-balance{display:grid;gap:3px}
+.cp-mini-balance span{font-size:.72rem;color:#526779;font-weight:500}
+.cp-mini-balance strong{font-size:1.9rem;line-height:1.1;letter-spacing:-.05em;color:#152b42;font-variant-numeric:tabular-nums}
+#tab-overview #cp-overview-debt-list .cp-mini-meta{grid-template-columns:1fr 1fr;gap:12px;margin:0!important;padding:9px 0 11px;border-bottom:1px solid #e4ebf2}
+#tab-overview #cp-overview-debt-list .cp-mini-meta span{font-size:.7rem!important;color:#526779!important}
+#tab-overview #cp-overview-debt-list .cp-mini-meta strong{font-size:1.03rem!important;margin-top:3px;color:#20374e!important}
+.cp-mini-split-title{font-size:.72rem;font-weight:600;color:#526779}
+#tab-overview #cp-overview-debt-list .cp-mini-bar{height:10px!important;border-radius:6px!important;box-shadow:none!important;background:#e8eef3!important;gap:0}
+#tab-overview #cp-overview-debt-list .cp-mini-bar .interest{background:#b86b82!important}
+#tab-overview #cp-overview-debt-list .cp-mini-bar .principal{background:#299b89!important}
+#tab-overview #cp-overview-debt-list .cp-mini-bar-legend{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:-2px;color:#526779!important;font-weight:500}
+#tab-overview #cp-overview-debt-list .cp-mini-bar-legend span{display:grid;gap:3px;color:#526779!important}
+#tab-overview #cp-overview-debt-list .cp-mini-bar-legend span:last-child{text-align:right}
+#tab-overview #cp-overview-debt-list .cp-mini-bar-legend small{font-size:.69rem}
+#tab-overview #cp-overview-debt-list .cp-mini-bar-legend strong{font-size:1.05rem;font-variant-numeric:tabular-nums;color:#9c405f}
+#tab-overview #cp-overview-debt-list .cp-mini-principal-share strong{color:#167865}
+#tab-overview #cp-overview-debt-list .cp-mini-alert{font-weight:600!important;font-size:.7rem!important;line-height:1.4;padding:8px 10px!important;border-radius:8px!important;color:#3e586d!important;background:#edf3f8!important}
+#tab-overview #cp-overview-debt-list .cp-slow .cp-mini-alert{color:#855014!important;background:#fff4df!important}
+#tab-overview #cp-overview-debt-list .cp-risk .cp-mini-alert{color:#a33d58!important;background:#fcecf0!important}
+@media(min-width:600px){.cp-mini-overview{grid-template-columns:1.1fr 1fr;align-items:center}.cp-mini-overview .cp-mini-meta{border-bottom:0!important}.cp-mini-overview{border-bottom:1px solid #e4ebf2;padding-bottom:10px}}
 </style>
 </head>
 <body>
@@ -3790,7 +3818,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive optical coverage target: 100% of draws\nSpatial light: '+(chart.canvas.dataset.spatialLight||'per pixel')+'\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.31 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nExternal mode: '+(cpBench.receiver?(chart.canvas.dataset.externalCaustics||'waiting'):'disabled')+'\nPhoton footprint: '+(cpBench.receiver?(chart.canvas.dataset.photonFootprint||'waiting'):'disabled')+'\nPhoton textures: '+(cpBench.receiver?(Array.from(new Set(chart._cpPhotonSizes?.values()||[])).sort((a,b)=>a-b).map(n=>n+' × '+n).join(', ')||'waiting'):'disabled')+'\nTest: '+Object.entries(cpBench).map(([k,v])=>k+' '+(k==='receiverResolution'?(v?v+' × '+v:'adaptive'):(v?'ON':'OFF'))).join(' · ')+'\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nRAF interval (EMA): '+(chart._cpRafPeriod??0).toFixed(1)+' ms\nLate draw intervals (EMA): '+((chart._cpMissEMA??0)*100).toFixed(1)+'%\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.32 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nExternal mode: '+(cpBench.receiver?(chart.canvas.dataset.externalCaustics||'waiting'):'disabled')+'\nPhoton footprint: '+(cpBench.receiver?(chart.canvas.dataset.photonFootprint||'waiting'):'disabled')+'\nPhoton textures: '+(cpBench.receiver?(Array.from(new Set(chart._cpPhotonSizes?.values()||[])).sort((a,b)=>a-b).map(n=>n+' × '+n).join(', ')||'waiting'):'disabled')+'\nTest: '+Object.entries(cpBench).map(([k,v])=>k+' '+(k==='receiverResolution'?(v?v+' × '+v:'adaptive'):(v?'ON':'OFF'))).join(' · ')+'\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nRAF interval (EMA): '+(chart._cpRafPeriod??0).toFixed(1)+' ms\nLate draw intervals (EMA): '+((chart._cpMissEMA??0)*100).toFixed(1)+'%\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -10107,42 +10135,48 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const interest=apr===null?null:balance*apr/1200;
         const principal=interest===null||min===null?null:min-interest;
         const pct=principal===null||min<=0?null:Math.max(0,Math.min(100,100*principal/min));
-        const risk=pct===null?'cp-healthy':principal<=0?'cp-risk':pct<35?'cp-slow':'cp-healthy';
+        const risk=pct===null?'cp-unknown':principal<=0?'cp-risk':pct<35?'cp-slow':'cp-healthy';
         const wrap=document.createElement('article');wrap.className='cp-mini-debt '+risk;
         const top=document.createElement('div');top.className='cp-mini-debt-top';
         const name=document.createElement('strong');name.textContent=d.title;
         const rate=document.createElement('span');rate.textContent=apr!==null?apr.toFixed(2)+'% APR':'APR not set';
         top.append(name,rate);
         const meta=document.createElement('div');meta.className='cp-mini-meta';
-        for(const [label,value] of [['Balance',cpAuroraMoney(balance)],['Minimum',min!==null?cpAuroraMoney(min):'—'],['Monthly interest',interest!==null?cpAuroraMoney(interest):'—']]){
+        const balanceBlock=document.createElement('div');balanceBlock.className='cp-mini-balance';
+        const balanceLabel=document.createElement('span');balanceLabel.textContent='Outstanding balance';
+        const balanceValue=document.createElement('strong');balanceValue.textContent=cpAuroraMoney(balance);balanceBlock.append(balanceLabel,balanceValue);
+        for(const [label,value] of [['Monthly minimum',min!==null?cpAuroraMoney(min):'—'],['Est. monthly interest',interest!==null?cpAuroraMoney(interest):'—']]){
           const cell=document.createElement('div');const l=document.createElement('span');l.textContent=label;
           const v=document.createElement('strong');v.textContent=value;cell.append(l,v);meta.appendChild(cell);
         }
         const alert=document.createElement('div');alert.className='cp-mini-alert';
-        alert.textContent=principal===null?'Enter APR and minimum to see the impact.':
-          principal<=0?'⚠ Minimum payment does not lower the balance':
-          'Only '+cpAuroraMoney(principal)+' of the minimum reduces debt ('+Math.round(pct)+'%)';
-        wrap.append(top,meta,alert);
+        alert.textContent=principal===null?'Add APR and minimum payment to calculate this split.':
+          principal<=0?'Minimum payment does not reduce your balance.':
+          pct<35?'Most of your payment goes to interest.':
+          'Your minimum reduces debt by '+cpAuroraMoney(principal)+' per month.';
+        const overview=document.createElement('div');overview.className='cp-mini-overview';overview.append(balanceBlock,meta);
+        const splitTitle=document.createElement('div');splitTitle.className='cp-mini-split-title';splitTitle.textContent='Where your minimum payment goes';
+        wrap.append(top,overview,splitTitle);
         const footHead=document.createElement('div');footHead.className='cp-mini-bar-legend';
         if(pct!==null){
           const leftLegend=document.createElement('span');
-          leftLegend.textContent='Interest '+Math.round(100-pct)+'% · '+cpAuroraMoney(Math.min(min,interest));
-          const rightLegend=document.createElement('span');
-          rightLegend.textContent='Principal '+Math.round(pct)+'% · '+cpAuroraMoney(Math.max(0,principal));
+          leftLegend.className='cp-mini-interest-share';
+          const rightLegend=document.createElement('span');rightLegend.className='cp-mini-principal-share';
+          for(const [el,label,amount,share] of [[leftLegend,'Interest',Math.min(min,interest),100-pct],[rightLegend,'Principal',Math.max(0,principal),pct]]){
+            const title=document.createElement('small');title.textContent=label+' · '+Math.round(share)+'%';
+            const value=document.createElement('strong');value.textContent=cpAuroraMoney(amount);el.append(title,value);
+          }
           footHead.append(leftLegend,rightLegend);
         }else{
           footHead.textContent='Interest / principal breakdown unavailable';
         }
-        wrap.appendChild(footHead);
         if(pct!==null){
           const bar=document.createElement('div');bar.className='cp-mini-bar';
           const interestPart=document.createElement('div');interestPart.className='interest';interestPart.style.width=(100-pct)+'%';
           const principalPart=document.createElement('div');principalPart.className='principal';principalPart.style.width=pct+'%';
           bar.append(interestPart,principalPart);wrap.appendChild(bar);
         }
-        const foot=document.createElement('div');foot.className='cp-mini-foot';
-        foot.textContent='Tap View all for full account details and payment targets';
-        wrap.appendChild(foot);
+        wrap.append(footHead,alert);
         list.appendChild(wrap);
       }
       const forecast=cpAuroraDebtForecast();
