@@ -3222,6 +3222,33 @@ body::before {background:var(--cp-paper)!important}
 .modal-overlay .modal :is(input:not([type=color]),select,textarea) {background:var(--cp-paper)!important;color:var(--cp-ink)!important;border-color:var(--cp-rule)!important}
 .modal-overlay .modal .btn-save {background:var(--cp-sage)!important;color:white!important}
 </style>
+
+<style id="clearpath-editorial-goals-fix">
+/* Phase 34.1.1 — bridge dynamically injected legacy goal styles to editorial tokens. */
+.dashboard-container #tab-goals .cp-goals-hero.card {background:var(--cp-surface)!important;border:1px solid var(--cp-rule)!important;border-radius:var(--cp-radius)!important;min-height:0!important;padding:20px!important;gap:9px!important;color:var(--cp-ink)!important}
+.dashboard-container #tab-goals .cp-goals-hero :is(h2,.cp-goals-total),.dashboard-container #tab-goals .cp-goal-balance {color:var(--cp-ink)!important;opacity:1!important;text-shadow:none!important}
+.dashboard-container #tab-goals .cp-goals-hero h2 {font-size:1.4rem!important;line-height:1.2!important;letter-spacing:-.025em!important}
+.dashboard-container #tab-goals .cp-goals-total {font:400 clamp(2rem,9vw,3rem)/1.15 Georgia,serif!important;font-variant-numeric:tabular-nums!important;letter-spacing:-.04em!important}
+.dashboard-container #tab-goals :is(.cp-muted,.cp-goals-budget,.cp-goal-metrics small) {color:var(--cp-muted)!important;opacity:1!important;text-shadow:none!important}
+.dashboard-container #tab-goals .cp-overline {color:var(--cp-sage)!important;opacity:1!important;text-shadow:none!important}
+.dashboard-container #tab-goals .cp-goals-track {background:#e1e5dc!important}
+.dashboard-container #tab-goals .cp-goals-track>div {background:var(--cp-sage)!important}
+.dashboard-container #tab-goals .cp-goals-actions {margin:0!important}
+.dashboard-container #tab-goals .cp-goals-actions button,.dashboard-container #tab-goals .cp-goal-update {min-height:48px!important;border-radius:12px!important;background:var(--cp-sage)!important;color:#fff!important;border:1px solid var(--cp-sage)!important;box-shadow:none!important}
+.dashboard-container #tab-goals .cp-goals-actions button:last-child {background:var(--cp-surface)!important;color:var(--cp-sage)!important;border-color:var(--cp-rule)!important}
+.dashboard-container #tab-goals .cp-goals-budget {background:#edf1e9!important;border:1px solid var(--cp-rule)!important;border-radius:12px!important;margin:0!important;line-height:1.55!important}
+.dashboard-container #tab-goals .cp-goals-list>.card {background:var(--cp-surface)!important;color:var(--cp-ink)!important;border:1px solid var(--cp-rule)!important;border-radius:var(--cp-radius)!important;box-shadow:var(--cp-shadow)!important}
+.dashboard-container #tab-goals .cp-goals-list :is(h3,.cp-goal-metrics strong) {color:var(--cp-ink)!important;text-shadow:none!important}
+.dashboard-container #tab-goals .cp-goal-icon {background:#e5eee6!important;color:var(--cp-sage)!important}
+body dialog.cp-profile-dialog[aria-label="Edit savings goal"] {background:var(--cp-surface)!important;color:var(--cp-ink)!important;border-color:var(--cp-rule)!important}
+body dialog[aria-label="Edit savings goal"] :is(h2,label,.cp-muted) {color:var(--cp-ink)!important}
+body dialog[aria-label="Edit savings goal"] :is(input,select) {background:var(--cp-paper)!important;color:var(--cp-ink)!important;border-color:var(--cp-rule)!important}
+body dialog[aria-label="Edit savings goal"] .btn-add {background:var(--cp-sage)!important;color:#fff!important}
+.dashboard-container .nav-buttons.cw-liquid-ready,.dashboard-container .nav-buttons {background:#f9faf6f5!important;border-color:#dce0d8!important;box-shadow:0 5px 18px #20282018!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.dashboard-container .nav-buttons::before,.dashboard-container .nav-buttons::after,.dashboard-container .nav-buttons .cw-mobile-rim {display:none!important}
+.dashboard-container .nav-buttons .cw-liquid-lens {background:#e3eee5!important;box-shadow:none!important;border:1px solid #d3e0d5!important}
+.dashboard-container .header .cp-profile-button {background:#fff!important;color:var(--cp-sage)!important;border:1px solid var(--cp-rule)!important;box-shadow:var(--cp-shadow)!important}
+</style>
 </head>
 <body>
 
