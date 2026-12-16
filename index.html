@@ -3127,6 +3127,48 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
 #tab-overview #cp-overview-debt-list .cp-slow .cp-mini-alert{color:#855014!important;background:#fff4df!important}
 #tab-overview #cp-overview-debt-list .cp-risk .cp-mini-alert{color:#a33d58!important;background:#fcecf0!important}
 @media(min-width:600px){.cp-mini-overview{grid-template-columns:1.1fr 1fr;align-items:center}.cp-mini-overview .cp-mini-meta{border-bottom:0!important}.cp-mini-overview{border-bottom:1px solid #e4ebf2;padding-bottom:10px}}
+/* Phase 33 — Editorial Minimalist: typography-led account statements. */
+#tab-debts{--ed-paper:#faf9f5;--ed-ink:#252820;--ed-muted:#64685d;--ed-rule:#d8d7ce;--ed-gold:#bba174;--ed-sage:#a5b8a0}
+#tab-debts #debt-list{gap:16px}
+#tab-debts #debt-list .cp-wallet-debt:nth-child(n){background:var(--ed-paper)!important;border:1px solid var(--ed-rule)!important;border-radius:16px!important;box-shadow:none!important;padding:20px!important;gap:10px!important;color:var(--ed-ink)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+#tab-debts #debt-list .cp-wallet-debt:before,#tab-debts #debt-list .cp-wallet-debt:after{display:none!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-wallet-top{align-items:flex-start}
+#tab-debts #debt-list .cp-wallet-debt .cp-wallet-symbol{background:none!important;border:0!important;color:var(--ed-muted)!important;font-size:.7rem!important;font-weight:500;letter-spacing:.08em;width:auto;flex:0 0 auto;height:auto;min-width:18px}
+#tab-debts #debt-list .cp-wallet-debt .cp-wallet-names h3{font-size:1.14rem!important;color:var(--ed-ink)!important;line-height:1.35}
+#tab-debts #debt-list .cp-wallet-debt .btn-action{background:transparent!important;color:var(--ed-ink)!important;border:1px solid var(--ed-rule)!important;border-radius:5px!important;box-shadow:none!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-wallet-balance{font-family:Georgia,'Times New Roman',serif!important;font-size:clamp(2rem,9vw,3.2rem)!important;font-weight:400!important;letter-spacing:-.06em;color:var(--ed-ink)!important;margin-top:9px}
+#tab-debts #debt-list .cp-wallet-debt :is(.cp-wallet-label,.cp-wallet-metrics span,.sub,.progress-labels,.cp-muted){color:var(--ed-muted)!important;font-size:.72rem!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-wallet-label{margin-top:-6px;letter-spacing:.045em}
+#tab-debts #debt-list .cp-wallet-debt .cp-wallet-metrics{border-top:1px solid var(--ed-rule);border-bottom:1px solid var(--ed-rule);padding:13px 0;gap:10px}
+#tab-debts #debt-list .cp-wallet-debt .cp-wallet-metrics strong{color:var(--ed-ink)!important;font-size:1rem!important;font-weight:600!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-interest{background:none!important;border:0!important;box-shadow:none!important;border-radius:0!important;margin:0!important;padding:0!important;color:var(--ed-ink)!important;gap:11px!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-editorial-section{font-size:.83rem!important;font-weight:600!important;color:var(--ed-ink)!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-bar{height:60px!important;gap:3px;border-radius:0!important;box-shadow:none!important;background:transparent!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-bar>div{display:flex;align-items:flex-end;padding:0 8px 8px;font:400 clamp(1rem,5vw,1.7rem)/1 Georgia,serif;min-width:0;overflow:hidden;box-sizing:border-box}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-bar>div:empty{padding:0}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-bar-interest{background:var(--ed-gold)!important;color:#30291c!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-bar-principal{background:var(--ed-sage)!important;color:#263728!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-split{gap:12px}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-stat{background:none!important;border:0!important;padding:0!important;box-shadow:none!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-stat:last-child{text-align:right}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-stat .cp-caption{font-size:.73rem!important;font-weight:500!important;color:var(--ed-muted)!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-stat .cp-impact-amount{font-size:1.2rem!important;font-weight:500!important;color:#70572d!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-stat:last-child .cp-impact-amount{color:#42603f!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-caption{display:none}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact{border:0!important;border-left:3px solid!important;border-radius:0!important;padding:8px 10px!important;font-size:.73rem!important;font-weight:500!important;letter-spacing:0!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact.cp-good{background:#e8eee4!important;color:#3c5f3b!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact.cp-caution{background:#f6ecd8!important;color:#785315!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact.cp-danger{background:#f4e4e2!important;color:#993e39!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-year{display:grid!important;gap:5px;border-top:1px solid var(--ed-rule)!important;padding-top:13px!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-year-value{font:400 clamp(1.7rem,6vw,2.4rem)/1.15 Georgia,serif!important;color:var(--ed-ink)!important;letter-spacing:-.035em}
+#tab-debts #debt-list .cp-wallet-debt .cp-editorial-note{font-size:.73rem;font-weight:400;color:var(--ed-muted)}
+#tab-debts #debt-list .cp-wallet-debt .cp-impact-target{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;background:none!important;border:0!important;border-top:1px solid var(--ed-rule)!important;border-radius:0!important;padding:12px 0 0!important;color:#42603f!important}
+#tab-debts #debt-list .cp-wallet-debt .cp-editorial-target-value{font-weight:600;font-size:1rem;color:#42603f}
+#tab-debts #debt-list .cp-wallet-debt .cp-editorial-notes{font-size:.72rem;color:var(--ed-muted);padding:4px 0}
+#tab-debts #debt-list .cp-wallet-debt .cp-editorial-notes summary{cursor:pointer}
+#tab-debts #debt-list .cp-wallet-debt .cp-wallet-progress{border-top:1px solid var(--ed-rule);padding-top:12px}
+#tab-debts #debt-list .cp-wallet-debt .progress-bar-bg{height:4px!important;background:#dfdfd5!important;box-shadow:none!important}
+#tab-debts #debt-list .cp-wallet-debt .progress-bar-fill{background:#789274!important}
 </style>
 </head>
 <body>
@@ -3818,7 +3860,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive optical coverage target: 100% of draws\nSpatial light: '+(chart.canvas.dataset.spatialLight||'per pixel')+'\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.32.2 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nExternal mode: '+(cpBench.receiver?(chart.canvas.dataset.externalCaustics||'waiting'):'disabled')+'\nPhoton footprint: '+(cpBench.receiver?(chart.canvas.dataset.photonFootprint||'waiting'):'disabled')+'\nPhoton textures: '+(cpBench.receiver?(Array.from(new Set(chart._cpPhotonSizes?.values()||[])).sort((a,b)=>a-b).map(n=>n+' × '+n).join(', ')||'waiting'):'disabled')+'\nTest: '+Object.entries(cpBench).map(([k,v])=>k+' '+(k==='receiverResolution'?(v?v+' × '+v:'adaptive'):(v?'ON':'OFF'))).join(' · ')+'\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nRAF interval (EMA): '+(chart._cpRafPeriod??0).toFixed(1)+' ms\nLate draw intervals (EMA): '+((chart._cpMissEMA??0)*100).toFixed(1)+'%\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.33 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nExternal mode: '+(cpBench.receiver?(chart.canvas.dataset.externalCaustics||'waiting'):'disabled')+'\nPhoton footprint: '+(cpBench.receiver?(chart.canvas.dataset.photonFootprint||'waiting'):'disabled')+'\nPhoton textures: '+(cpBench.receiver?(Array.from(new Set(chart._cpPhotonSizes?.values()||[])).sort((a,b)=>a-b).map(n=>n+' × '+n).join(', ')||'waiting'):'disabled')+'\nTest: '+Object.entries(cpBench).map(([k,v])=>k+' '+(k==='receiverResolution'?(v?v+' × '+v:'adaptive'):(v?'ON':'OFF'))).join(' · ')+'\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nRAF interval (EMA): '+(chart._cpRafPeriod??0).toFixed(1)+' ms\nLate draw intervals (EMA): '+((chart._cpMissEMA??0)*100).toFixed(1)+'%\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -9152,15 +9194,15 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const card=cpUI('article','list-item cp-wallet-debt'+(recurring?' cp-recurring-item':''),null,container);
         card.style.setProperty('--cp-account-accent',recurring?'#C4B5FD':cpOceanDebtColor(chartIndices.get(index)||0));
         const top=cpUI('div','cp-wallet-top',null,card),identity=cpUI('div','cp-wallet-identity',null,top);
-        cpUI('span','cp-wallet-symbol',recurring?'↻':'▱',identity);const names=cpUI('div','cp-wallet-names',null,identity);
+        cpUI('span','cp-wallet-symbol',String(index+1).padStart(2,'0'),identity);const names=cpUI('div','cp-wallet-names',null,identity);
         cpUI('h3','title',item.title||'Untitled account',names);if(item.sub)cpUI('p','sub',item.sub,names);
         cpUIEdit(top,'Edit','debts',index);
-        cpUI('div','cp-wallet-label',recurring?'MONTHLY EXPENSE':'OUTSTANDING BALANCE',card);
         cpUI('strong','cp-wallet-balance',cpUIDollars(balance),card);
+        cpUI('div','cp-wallet-label',recurring?'Monthly expense':'Outstanding balance',card);
         if(!recurring&&Number(item.amount)<=0)cpUI('span','cp-paid-off-badge','✓ Paid off',card);
         if(recurring){cpUI('p','cp-recurring-help','Recurring expense · no interest or payoff schedule.',card);return;}
         const {apr,min}=cpTerms(item),metrics=cpUI('div','cp-wallet-metrics',null,card);
-        for(const [label,value,cls] of [['APR',apr===null?'Not set':apr.toFixed(2)+'%',apr!==null&&apr>=20?'cp-amber':''],['Minimum payment',min===null?'Not set':cpUIDollars(min),''],['Est. monthly interest',apr===null?'Not set':cpUIDollars(balance*apr/1200),'cp-rose']]){
+        for(const [label,value,cls] of [['APR',apr===null?'Not set':apr.toFixed(2)+'%',apr!==null&&apr>=20?'cp-amber':''],['Minimum payment',min===null?'Not set':cpUIDollars(min),''],['Est. monthly interest',apr===null?'Not set':cpUIDollars(balance*apr/1200),'']]){
           const m=cpUI('div','',null,metrics);cpUI('span','',label,m);cpUI('strong',cls,value,m);
         }
         const ratio=orig>0?Math.max(0,Math.min(100,Math.round((orig-balance)/orig*100))):0;
@@ -9934,25 +9976,28 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const principal=payment-interest;
         const interestShare=payment>0?Math.min(100,interest/payment*100):100;
         const stalled=principal<=0.005;
-        const slow=!stalled&&principal/payment<0.35;
-        const status=line(box,'cp-impact '+(stalled?'cp-danger':slow?'cp-caution':'cp-good'),
-          stalled?'⚠ MINIMUM WILL NOT REDUCE YOUR DEBT':
-          slow?'⚠ MINIMUM BARELY REDUCES YOUR DEBT':'✓ MINIMUM REDUCES YOUR DEBT');
+        const slow=!stalled&&interestShare>=40;
+        const high=stalled||interestShare>=80;
+        const status=line(box,'cp-impact '+(high?'cp-danger':slow?'cp-caution':'cp-good'),
+          stalled?'Minimum payment does not reduce your balance.':
+          high?'Very little of your payment reduces debt.':slow?'A significant portion of your payment goes to interest.':'Most of your payment reduces debt.');
         status.setAttribute('role','status');
         const split=document.createElement('div');split.className='cp-impact-split';
         const left=document.createElement('div');left.className='cp-impact-stat';
-        line(left,'cp-caption','INTEREST THIS MONTH');
+        line(left,'cp-caption','Interest · '+Math.round(interestShare)+'%');
         line(left,'cp-impact-amount',cpMoney(interest));
         const right=document.createElement('div');right.className='cp-impact-stat';
-        line(right,'cp-caption',stalled?'BALANCE INCREASE':'DEBT REDUCTION AT MINIMUM');
+        line(right,'cp-caption',stalled?'Balance increase':'Principal · '+Math.round(100-interestShare)+'%');
         line(right,'cp-impact-amount',cpMoney(stalled?Math.max(0,-principal):principal));
         split.append(left,right);box.appendChild(split);
         const track=document.createElement('div');track.className='cp-impact-bar';
         const interestBar=document.createElement('div');interestBar.className='cp-impact-bar-interest';
         interestBar.style.width=interestShare.toFixed(2)+'%';
+        if(interestShare>=15)interestBar.textContent=Math.round(interestShare)+'%';
         const principalBar=document.createElement('div');principalBar.className='cp-impact-bar-principal';
         principalBar.style.width=(100-interestShare).toFixed(2)+'%';
-        track.append(interestBar,principalBar);box.appendChild(track);
+        if(100-interestShare>=15)principalBar.textContent=Math.round(100-interestShare)+'%';
+        track.append(interestBar,principalBar);box.insertBefore(line(box,'cp-editorial-section','Anatomy of your payment'),status);box.insertBefore(track,split);box.appendChild(status);
         line(box,'cp-impact-caption','Of the '+cpMoney(payment)+' minimum, '+Math.round(interestShare)+'% goes toward interest and '+Math.round(100-interestShare)+'% toward reducing debt.');
         let projected=balance;
         for(let month=0;month<12&&projected>0;month++){
@@ -9960,12 +10005,14 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           projected=Math.max(0,projected+accrued-Math.min(min,projected+accrued));
         }
         const projection=document.createElement('div');projection.className='cp-impact-year';
-        line(projection,'','AFTER 12 MINIMUM-ONLY PAYMENTS');
-        line(projection,'cp-year-value',cpMoney(projected)+' remaining');
+        line(projection,'cp-editorial-section','The next 12 months');
+        line(projection,'cp-year-value',cpMoney(projected));
+        line(projection,'cp-editorial-note','Estimated remaining debt at minimum payments.');
         box.appendChild(projection);
         const target=Math.min(balance+interest,min+interest);
-        line(box,'cp-impact-target','OPTIONAL FASTER PAYMENT  '+cpMoney(target));
-        line(box,'cp-impact-footnote','Estimate uses APR ÷ 12, the same minimum every month and no new purchases. The minimum already includes interest. Actual statement amounts may differ.');
+        const faster=line(box,'cp-impact-target','');line(faster,'cp-editorial-note','Optional faster payment');line(faster,'cp-editorial-target-value',cpMoney(target)+'/mo');
+        const notes=document.createElement('details');notes.className='cp-editorial-notes';const summary=document.createElement('summary');summary.textContent='About these estimates';notes.append(summary);line(notes,'cp-impact-footnote','Estimate uses APR ÷ 12, the same minimum every month and no new purchases. The minimum already includes interest. Actual statement amounts may differ.');box.append(notes);
+        const progress=card.querySelector('.cp-wallet-progress');if(progress)card.append(progress);
       });
     }
     const cpOriginalRenderDebts=renderDebts;
