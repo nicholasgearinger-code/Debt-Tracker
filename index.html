@@ -3602,6 +3602,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         label:valid?String(chart.data.labels[selected]||'Selected balance'):budget?'Net Surplus':'Total Debt'};
     }
     function cpPrismAnimateFocus(chart,selected,immediate=false){
+      if(chart._cpBalanceFrame){cancelAnimationFrame(chart._cpBalanceFrame);chart._cpBalanceFrame=null;chart.update('none');chart._cpWaterCenter=cpWaterCenterTarget(chart,null);}
       if(chart._cpFocusFrame)cancelAnimationFrame(chart._cpFocusFrame);
       const count=chart.data.datasets[0].data.length;
       if(!Number.isInteger(selected)||selected<0||selected>=count)selected=null;
@@ -3755,7 +3756,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       const publishHz=seconds>.1?(recent.reduce((sum,p)=>sum+(p.rates.publish||0),0)/seconds).toFixed(1):'—';
       const rates='\n--- Lighting cadence (per chamber avg) ---\nChart draw: '+frameHz+' Hz\nLive optical coverage target: 100% of draws\nSpatial light: '+(chart.canvas.dataset.spatialLight||'per pixel')+'\nLive geometry: '+hz('geometry')+' Hz · '+coverage('geometry')+'\nLive optical shader: '+hz('optics')+' Hz · '+coverage('optics')+'\nLive caustic generation: '+hz('generatedCaustic')+' Hz · '+coverage('generatedCaustic')+'\nLive caustic reprojection: '+hz('caustic')+' Hz · '+coverage('caustic')+'\nMaterial shading: '+hz('shade')+' Hz\nPhoton tracing: '+hz('photon')+' Hz\nReceiver publishes: '+publishHz+' Hz\nRates count CPU submissions; not visual/GPU FPS.';
       const gpu=chart._cpProfileGPUStatus==='sampled'&&performance.now()-chart._cpProfileGPUAt<3000?chart._cpProfileGPUms.toFixed(1)+' ms (last sample)':chart._cpProfileGPUStatus||'waiting';
-      panel.textContent='PHASE 26.12.4.3a.25.3 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nRAF interval (EMA): '+(chart._cpRafPeriod??0).toFixed(1)+' ms\nLate draw intervals (EMA): '+((chart._cpMissEMA??0)*100).toFixed(1)+'%\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
+      panel.textContent='PHASE 26.12.4.3a.26 · '+(chart.canvas.dataset.chamberPipeline||'legacy')+' · '+list.length+' frames\nCPU draw avg / p95: '+cpu.toFixed(1)+' / '+p95.toFixed(1)+' ms\nGPU elapsed: '+gpu+'\nMaterial: '+avg('material').toFixed(1)+' ms\nReceiver projection: '+avg('receiver').toFixed(1)+' ms\nReceiver upload: '+avg('upload').toFixed(1)+' ms\nFluid GPU submission: '+avg('fluid').toFixed(1)+' ms (nested)\nTile copies: '+avg('copy').toFixed(1)+' ms (nested)\nReceiver copies: '+avg('receiverCopy').toFixed(1)+' ms (nested)\nMotion fields: '+(chart.canvas.dataset.motionFields||'0')+' · '+(chart.canvas.dataset.motionMode||'blend')+' · '+avg('motionField').toFixed(2)+' ms (nested)\nCaustic motion: '+(chart.canvas.dataset.causticMotion||'0')+' · '+avg('causticMotion').toFixed(2)+' ms\nLive geometry: '+(chart.canvas.dataset.liveGeometry||'0')+' · '+avg('liveGeometry').toFixed(2)+' ms\nFrame interval: '+(chart._cpFrameInterval??0).toFixed(1)+' ms\nRAF interval (EMA): '+(chart._cpRafPeriod??0).toFixed(1)+' ms\nLate draw intervals (EMA): '+((chart._cpMissEMA??0)*100).toFixed(1)+'%\nMaterial / composite: '+Math.round((chart._cpMaterialScale??1)*100)+'% / '+Math.round(Number(chart.canvas.dataset.presentationScale??chart._cpMaterialScale??1)*100)+'% native'+rates;
     }
     document.addEventListener('click',e=>{
       const meter=e.target.closest?.('.cp-fps-meter');if(!meter)return;
@@ -3804,7 +3805,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           if(chart._cpWaterDeadline<=now)chart._cpWaterDeadline+=Math.ceil((now-chart._cpWaterDeadline+0.01)/period)*period;
           chart._cpWaterLastDraw=now;chart._cpWaterClock=now;
           chart._cpWaterImpulses=(chart._cpWaterImpulses||[]).filter(w=>now-w.time<1900);
-          if(!chart._cpFocusFrame&&!chart._cpWaterGlintFrame&&!(chart._cpWaterFill<1)){
+          if(!chart._cpFocusFrame&&!chart._cpWaterGlintFrame&&!chart._cpBalanceFrame&&!(chart._cpWaterFill<1)){
             const began=performance.now();
             const interval=began-(chart._cpLastRenderStart??began-33);chart._cpLastRenderStart=began;
             chart._cpFrameInterval=(chart._cpFrameInterval??interval)*.8+interval*.2;
@@ -3883,6 +3884,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       wake();
     }
     function cpWaterDynamicDetach(chart){
+      if(chart._cpBalanceFrame)cancelAnimationFrame(chart._cpBalanceFrame);
+      chart._cpBalanceFrame=null;
       if(chart._cpWaterDynamicFrame)cancelAnimationFrame(chart._cpWaterDynamicFrame);
       chart._cpWaterObserver?.disconnect();
       const wake=chart._cpWaterWake;
@@ -4181,7 +4184,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           try{chart.draw();}catch(e){chart._cpEntranceFill=1;chart._cpWaterFill=1;chart._cpEntranceElapsed=null;chart._cpEntranceFrame=null;console.warn('Overview fill fallback',e);cpWaterDynamicWake(chart);return;}
         }
         chart._cpEntranceFrame=!done?requestAnimationFrame(tick):null;
-        if(done){chart._cpEntranceElapsed=null;cpWaterDynamicWake(chart);}
+        if(done){chart._cpEntranceElapsed=null;cpBalanceMorphStart(chart);cpWaterDynamicWake(chart);}
       }
       chart._cpEntranceFrame=requestAnimationFrame(tick);
     }
@@ -8779,6 +8782,23 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
       ctx.strokeStyle=g;ctx.stroke(p);
       ctx.restore();
     }
+    // Contact occlusion is drawn above the receiver, below the glass; no blur or readback.
+    function cpGlassContactShadows(chart,arcs){
+      if(new URLSearchParams(location.search).get('cpContactShadow')==='0')return;
+      const ctx=chart.ctx,selected=chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex;
+      ctx.save();ctx.lineCap='butt';
+      for(let i=0;i<arcs.length;i++){
+        const a=arcs[i],th=a.outerRadius-a.innerRadius,mid=(a.outerRadius+a.innerRadius)*.5,span=a.endAngle-a.startAngle;
+        if(th<1||mid<1||span<.002)continue;
+        const gap=Math.min(span*.22,1.8/mid);
+        ctx.globalAlpha=cpPrismFocusAlpha(chart,i,selected);
+        for(const [offset,width,alpha] of [[2.6,5,.035],[1.8,2.8,.055],[.9,1.1,.085]]){
+          ctx.beginPath();ctx.arc(a.x+.6,a.y+offset,mid,a.startAngle+gap,a.endAngle-gap);
+          ctx.lineWidth=th+width;ctx.strokeStyle='rgba(31,60,91,'+alpha+')';ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
     const cpPrismChartFinish={
       id:'cpPrismChartFinish',
       beforeInit(chart){if(chart.canvas?.id==='debtChart'&&cpOverviewEntrancePending&&!cpWaterMotion.matches){chart._cpEntranceFill=0;chart._cpWaterFill=0;}},
@@ -8786,6 +8806,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         if(!['debtChart','budgetChart'].includes(chart.canvas?.id)||args.index!==0)return;
         const selected=chart.canvas.id==='debtChart'?debtSelectedIndex:budgetSelectedIndex;
         const arcs=chart.getDatasetMeta(0).data;
+        cpProfileStage('contactShadow',()=>cpGlassContactShadows(chart,arcs));
         chart._cpBatchPresented=cpOceanBatchDraw(chart,arcs,chart.ctx);
         if(!chart._cpBatchPresented){cpDirectHide(cpOcean3DGPU);chart.canvas.dataset.chamberPipeline='legacy';}
         arcs.forEach((arc,i)=>{
@@ -9207,6 +9228,53 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
           onProgress:({chart,currentStep,numSteps})=>{chart._cpWaterFill=Math.min(1,currentStep/Math.max(1,numSteps));},
           onComplete:({chart})=>{chart._cpWaterFill=1;cpWaterPremiumStart(chart);cpWaterDynamicWake(chart);}};
     }
+    // Snapshots are presentation-only; persisted balances and calculations always use the new amounts.
+    function cpBalanceSnapshot(chart){
+      if(!chart)return null;
+      return chart._cpBalancePending||{labels:[...chart.data.labels],values:[...chart.data.datasets[0].data]};
+    }
+    function cpBalanceQueue(chart,prior){
+      if(!prior||cpWaterMotion.matches||new URLSearchParams(location.search).get('cpBalanceMotion')==='0')return;
+      const labels=chart.data.labels,values=chart.data.datasets[0].data;
+      if(labels.length===prior.labels.length&&labels.every((v,i)=>v===prior.labels[i]&&values[i]===prior.values[i]))return;
+      chart._cpBalancePending=prior;
+    }
+    function cpBalanceMorphStart(chart){
+      if(!chart?._cpBalancePending||!chart.canvas?.isConnected)return false;
+      const tab=chart.canvas.id==='budgetChart'?'tab-budget':'tab-overview';
+      if(!document.getElementById(tab)?.classList.contains('active'))return false;
+      const prior=chart._cpBalancePending;chart._cpBalancePending=null;
+      if(cpWaterMotion.matches)return false;
+      if(chart._cpBalanceFrame)cancelAnimationFrame(chart._cpBalanceFrame);
+      const values=chart.data.datasets[0].data,labels=chart.data.labels,arcs=chart.getDatasetMeta(0).data;
+      if(!arcs.length)return false;
+      const used=new Set(),old=labels.map(label=>{
+        const i=prior.labels.findIndex((v,j)=>v===label&&!used.has(j));
+        if(i<0)return 0;used.add(i);return Math.max(0,Number(prior.values[i])||0);
+      });
+      const targets=arcs.map(a=>({start:a.startAngle,end:a.endAngle,circ:a.circumference}));
+      const base=targets[0].start,total=old.reduce((s,v)=>s+v,0);
+      let cursor=base;
+      const from=old.map(v=>{const start=cursor;cursor+=total>0?2*Math.PI*v/total:0;return {start,end:cursor};});
+      const previousCenter=chart.canvas.id==='budgetChart'?(Number(prior.values[0])||0)-(Number(prior.values[1])||0)-(Number(prior.values[2])||0):prior.values.reduce((s,v)=>s+(Number(v)||0),0);
+      const target=cpWaterCenterTarget(chart,null);
+      const start=performance.now();
+      function restore(){
+        arcs.forEach((a,i)=>{a.startAngle=targets[i].start;a.endAngle=targets[i].end;a.circumference=targets[i].circ;});
+        chart._cpWaterCenter={...target,pulse:0};chart._cpBalanceFrame=null;
+      }
+      function tick(now){
+        if(!chart.canvas?.isConnected){chart._cpBalanceFrame=null;return;}
+        if(!document.getElementById(tab)?.classList.contains('active')||cpWaterMotion.matches){restore();return;}
+        const p=Math.min(1,Math.max(0,(now-start)/850)),e=p*p*(3-2*p);
+        arcs.forEach((a,i)=>{a.startAngle=from[i].start+(targets[i].start-from[i].start)*e;a.endAngle=from[i].end+(targets[i].end-from[i].end)*e;a.circumference=Math.max(0,a.endAngle-a.startAngle);});
+        chart._cpWaterCenter={value:previousCenter+(target.value-previousCenter)*e,label:target.label,pulse:0};
+        chart.draw();
+        if(p<1)chart._cpBalanceFrame=requestAnimationFrame(tick);
+        else{restore();chart.update('none');cpWaterDynamicWake(chart);}
+      }
+      chart._cpBalanceFrame=requestAnimationFrame(tick);return true;
+    }
     function cpDebtChartEntries(){return cpDebtEntries().sort((a,b)=>Math.max(0,Number(b.d.amount)||0)-Math.max(0,Number(a.d.amount)||0)||a.index-b.index);}
     function renderDebtChart() {
         const chartDebts=cpDebtChartEntries();
@@ -9215,6 +9283,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const colors = chartDebts.map((_,i)=>cpOceanDebtColor(i));
         const totalDebt = dataValues.reduce((a, b) => a + b, 0);
 
+        const prior=cpBalanceSnapshot(debtChart);
         if (debtChart) debtChart.destroy();
 
         const ctx = document.getElementById('debtChart').getContext('2d');
@@ -9270,7 +9339,9 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }, dataValues);
         updateDebtChartFocus();
         cpWaterDynamicAttach(debtChart);
+        cpBalanceQueue(debtChart,prior);
         if(cpOverviewEntrancePending){cpOverviewEntrancePending=false;cpOverviewFillStart(debtChart);}
+        else cpBalanceMorphStart(debtChart);
     }
 
     function updateDebtChartFocus() {
@@ -9323,6 +9394,7 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         const dataValues = [totalIncome, generalExpenses, wifeExpenses];
         const colors = CP_OCEAN_BUDGET_COLORS;
 
+        const prior=cpBalanceSnapshot(budgetChart);
         if (budgetChart) budgetChart.destroy();
 
         const ctx = document.getElementById('budgetChart').getContext('2d');
@@ -9374,7 +9446,8 @@ body::before{background:radial-gradient(ellipse at 45% 12%,#f8fbff 0%,#e9f2fc 40
         }, dataValues);
         updateBudgetChartFocus();
         cpWaterDynamicAttach(budgetChart);
-        if(document.getElementById('tab-budget')?.classList.contains('active'))cpOverviewFillStart(budgetChart);
+        cpBalanceQueue(budgetChart,prior);
+        if(document.getElementById('tab-budget')?.classList.contains('active')&&!cpBalanceMorphStart(budgetChart)&&!prior)cpOverviewFillStart(budgetChart);
     }
 
     function updateBudgetChartFocus() {
